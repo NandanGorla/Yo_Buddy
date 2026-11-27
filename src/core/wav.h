@@ -23,4 +23,5 @@ Result encode_pcm16(std::span<const std::int16_t> samples, int sample_rate, int 
 // (servers that stream audio write such headers) is taken to last until the end of `file`.
 std::optional<std::uint64_t> duration_ms(std::span<const std::uint8_t> file);
 
+
 }  // namespace buddy::wav

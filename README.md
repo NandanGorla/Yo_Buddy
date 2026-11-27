@@ -1,8 +1,7 @@
 # Buddy
 
-Buddy is a native Windows AI companion that sits next to your cursor. Press a hotkey over any
-app, a small panel appears beside the mouse, you type a question, and the answer streams in.
-Press Esc and you are back in the app you were using.
+Buddy is a native Windows AI companion that sits next to your cursor. Open Buddy from the
+tray to type a question, or use the voice shortcut to speak. Replies stream into the chat.
 
 The longer-term goal is a tutor that can see the screen, listen, draw on top of other apps and
 guide you through them step by step. **Most of that is not built yet.** See
@@ -11,8 +10,8 @@ guide you through them step by step. **Most of that is not built yet.** See
 Buddy is an independent project. It is inspired by HeyClicky but is **not affiliated with,
 endorsed by, or derived from HeyClicky**, and contains none of its code or assets.
 
-**Models and servers are your own.** Buddy does not include, download or run any AI model. It
-connects to a model provider you choose and pay for, with an API key you supply.
+**Choose your chat provider.** Buddy connects to a model server you run or a cloud provider
+with your API key. Buddy narrates replies locally with its bundled Kokoro CPU engine.
 
 | Floating panel | Main window | Settings |
 |---|---|---|
@@ -22,19 +21,20 @@ The screenshots show replies from the bundled mock server, not from a real model
 
 ## Status
 
-Early development. Of thirteen milestones, the planning one is done and two are built. Nothing has been released as an installer.
+Early development. The project ships as source while installer work is pending.
 
 | Milestone | State |
 |---|---|
 | M0 Plan and environment audit | Done |
 | M1 App skeleton: Win32 host, WebView2 UI, themes, provider interface, OpenAI-compatible client | Built |
 | M1.5 Companion shell: tray icon, single instance, global hotkey, floating panel | Built |
-| M2 Local model servers: discovery, model list, capability detection | Not started |
-| M3 Voice: push-to-talk, speech-to-text, text-to-speech | Not started |
-| M4 Screen overlay, screen capture, on-screen drawing | Not started |
-| M5a Element grounding and step-by-step guidance | Not started |
+| M2 and M2b Local servers and native Anthropic adapter | Built, real-provider checks pending |
+| M3 Voice: push-to-talk, speech-to-text, text-to-speech | Implemented, listening and microphone checks pending |
+| M4 Screen overlay, screen capture, on-screen drawing | Implemented, capture and display checks pending |
+| M5a Element grounding and step-by-step guidance | Prototype, integration pending |
 | M5b Rider integration (plugin) | Not started |
-| M6 Visuals panel (diagrams, plots, interactive examples) | Not started |
+| M5c User-requested desktop actions | Planned |
+| M6 Narrated 2D and 3D drawings and interactive examples | Planned |
 | M7 Model router | Not started |
 | M8 Theme UI and polish | Not started |
 | M9 Rider profile | Not started |
@@ -43,8 +43,8 @@ Early development. Of thirteen milestones, the planning one is done and two are 
 What works today:
 
 - A tray icon with Open, Settings, Mute and Quit. One instance at a time. Starts hidden.
-- A global hotkey (default `Alt+Shift+Space`, configurable) that toggles a floating panel next to
-  the cursor. Esc hides it and returns focus to the previous window.
+- A configurable voice shortcut. The default is `Alt+Shift+Space`. Hold it to record,
+  then release to transcribe. A quick tap keeps recording until the next press.
 - Text chat with streamed replies, Markdown and code blocks, in the panel and the main window.
 - Light and dark themes from JSON files, switchable at run time.
 - API keys stored in Windows Credential Manager.
@@ -53,11 +53,8 @@ Known gaps, stated plainly:
 
 - **It has only been tested against a mock server.** No request has yet been made to a real
   provider from this code. The Anthropic endpoint was checked against Anthropic's documentation.
-- It talks to providers through the OpenAI-compatible chat API only. Anthropic describes its
-  compatibility endpoint as meant for testing, not production; a native adapter is planned.
 - The OpenAI entry has no default model: you type the model id yourself.
-- No screen capture, no voice, no overlay drawing, no guidance, no local-server discovery.
-- "Mute" is stored but does nothing until speech exists.
+- Real voice quality, end-to-end guidance and multi-display pointing are pending owner checks.
 - Tested on one machine: Windows 11, one display at 125 % scale. Windows 10, multiple monitors,
   mixed DPI and other GPU vendors are untested. Pressing the hotkey for real, and dragging or
   resizing the panel with the mouse, were not covered by the automated checks.
@@ -104,7 +101,8 @@ build\msvc-release\buddy.exe
 
 1. On first run the main window opens. Later runs start in the tray.
 2. Open **Settings**, pick a provider, and paste your API key. For OpenAI, also type a model id.
-3. Press `Alt+Shift+Space` over any app to summon the panel. Esc hides it.
+3. For typing, choose **Open** in the tray. For voice, configure the transcription server,
+   hold `Alt+Shift+Space` while speaking and release to send. **Cancel voice** discards a recording.
 4. Quit from the tray icon's menu. Closing the window only hides it.
 
 To try it without an API key, start the mock server that is built alongside the tests:
@@ -113,32 +111,49 @@ To try it without an API key, start the mock server that is built alongside the 
 build\msvc-debug\buddy_mock_server.exe --port 8765
 ```
 
-Then in Settings choose **OpenAI**, set the endpoint URL to `http://127.0.0.1:8765/v1`, and enter
+Then in Settings choose **Local server**, set the endpoint URL to `http://127.0.0.1:8765/v1`, and enter
 any model name. The mock server returns canned replies.
 
 Buddy keeps its data in `%LOCALAPPDATA%\Buddy` (settings, a log, the WebView2 profile). Deleting
 that folder resets it. API keys are separate: remove them in Settings or in Windows Credential
-Manager, where they appear as `Buddy/apikey/<provider>`.
+Manager, where new entries appear as `Buddy/apikey/<provider>/<origin>`. After upgrading
+from provider-only key storage, save your key once for the intended server. The old entry
+can be removed in Credential Manager.
+
+## See the ring and hear Buddy
+
+Open **Settings → Overlay diagnostics → Show Buddy**. A ring follows the pointer on its monitor
+and stays visible after a voice session ends. **Draw demo** adds an arrow, a rectangle and a
+pulse. **Clear** dismisses them. Check the physical display when testing capture exclusion.
+
+Buddy starts Kokoro automatically for captions, chat and voice previews. Heart (US English)
+comes with the app and works offline on first launch. Open **Settings → Speech output**,
+select one of the 28 US or UK English voices, then choose **Download and use** or **Use voice**.
+Each additional voice downloads once (510 KiB). **Preview saved voice** uses the same
+narrator as chat. **Last playback** shows which voice spoke. Downloaded voices are stored
+in your Buddy profile under `kokoro-v1`. [Kokoro voice catalog](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md)
+
+Keep the `kokoro/` folder next to `buddy.exe` when copying a build. CMake obtains and
+verifies the shared CPU model and runtime on the first configure and caches both archives
+in `build/kokoro-cache/`. An offline build can seed that cache with the two pinned archives
+listed in [the build configuration](cmake/Kokoro.cmake).
 
 ## Privacy
 
-- **What is sent:** the text you type, the earlier messages of the current conversation, and a
-  short fixed system prompt. Nothing else. This version cannot capture the screen or the
-  microphone.
-- **Where it goes:** only to the endpoint URL shown in Settings, over HTTPS. Plain HTTP is
-  accepted only for a server on your own PC (loopback). What the provider does with your text is
-  governed by that provider's terms, not by Buddy.
-- **API keys** are stored in Windows Credential Manager, never in a file, and are sent only as
-  the authorization header of requests to the endpoint you configured.
-- **No telemetry.** Buddy has no analytics and does not phone home. The log file stays on your PC
-  and records events and error codes, not message text.
+- Chat sends the typed or transcribed question, conversation history and a system prompt to the
+  configured chat endpoint. An approved screenshot belongs to the typed draft in the window
+  where you reviewed it. **Remove** discards it. Voice questions use text only.
+- Window capture is the default. Choosing **Entire screen** can include other visible windows.
+  Review the pixels before approving. Window exclusions use the target's title and process.
+- Recorded audio goes to the configured loopback transcription service. Kokoro synthesizes replies on this PC. Choosing a new
+  voice requests only its public pack from Hugging Face. The lesson text stays local to narration.
+- API keys are scoped to the provider and the server's scheme, hostname and port. Save a new
+  endpoint in Settings before editing its key. Returning to a previously configured server
+  makes its stored key available again.
+- Buddy keeps its diagnostic log on your PC.
 - **The UI cannot reach the network.** All requests are made by the native host; the web UI is
   blocked from making any.
 - Conversations are kept in memory only and are gone when Buddy quits.
-
-Later milestones will add screen capture and voice. Those will come with their own controls
-(an exclusion list, a preview before anything goes to a cloud provider) and this note will be
-updated when they do.
 
 ## Repository layout
 

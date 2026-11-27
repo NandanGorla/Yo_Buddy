@@ -1,5 +1,8 @@
 #include "app/app_controller.h"
+#include "platform/kokoro_download.h"
+#include "platform/paths.h"
 
+#include <algorithm>
 #include <mutex>
 #include <utility>
 
@@ -29,6 +32,11 @@ struct AppController::DeltaBuffer {
 };
 
 AppController::AppController(Deps deps) : deps_(std::move(deps)) {
+    if (deps_.speech_bundle.empty()) deps_.speech_bundle = paths::exe_dir() / "kokoro";
+    const auto library = deps_.settings_path.parent_path() / "kokoro-v1";
+    for (const auto& voice : kokoro::voices) {
+        if (kokoro::installed(voice, deps_.speech_bundle, library)) installed_voices_.emplace_back(voice.id);
+    }
     std::error_code exists_error;
     first_run_ = !std::filesystem::exists(deps_.settings_path, exists_error);
     if (deps_.hotkeys) hotkey_ = std::make_unique<hotkey::Manager>(*deps_.hotkeys);
@@ -50,6 +58,11 @@ AppController::~AppController() { shutdown(); }
 void AppController::shutdown() {
     release_hotkey();
     alive_->store(false);
+    if (voice_download_.joinable()) { voice_download_.request_stop(); voice_download_.join(); }
+    if (capture_worker_.joinable()) {
+        capture_worker_.request_stop();
+        capture_worker_.join();
+    }
     if (worker_.joinable()) {
         worker_.request_stop();
         worker_.join();
@@ -59,8 +72,23 @@ void AppController::shutdown() {
 
 const theme::Theme& AppController::active_theme() const { return theme::pick_theme(themes_, settings_.theme); }
 
-std::string AppController::key_name(std::string_view provider_id) {
-    return "apikey/" + std::string(provider_id);
+static std::string key_name(std::string_view provider_id, const url::BaseUrl& endpoint) {
+    return "apikey/" + std::string(provider_id) + "/" + endpoint.origin();
+}
+
+std::optional<std::string> AppController::editable_key_name(std::string_view provider_id, std::string_view displayed_url) {
+    const auto* provider = settings_.find(provider_id);
+    if (!provider) {
+        send(protocol::host_error("unknown_provider", "That provider is not available."));
+        return std::nullopt;
+    }
+    const auto displayed = url::parse_base_url(displayed_url);
+    const auto saved = url::parse_base_url(provider->base_url);
+    if (!displayed.ok() || !saved.ok() || displayed.url->origin() != saved.url->origin()) {
+        send(protocol::host_error("endpoint_changed", "Save the displayed provider endpoint before editing its API key."));
+        return std::nullopt;
+    }
+    return key_name(provider_id, *saved.url);
 }
 
 void AppController::send(const std::string& json_text) const {
@@ -78,7 +106,9 @@ void AppController::send_state() const {
 
     json providers = json::array();
     for (const settings::ProviderConfig& p : settings_.providers) {
-        const bool has_key = deps_.credentials && deps_.credentials->get(key_name(p.id)).has_value();
+        const auto endpoint = url::parse_base_url(p.base_url);
+        const bool has_key = deps_.credentials && endpoint.ok() &&
+                             deps_.credentials->get(key_name(p.id, *endpoint.url)).has_value();
         providers.push_back({{"id", p.id},
                              {"label", p.label},
                              {"base_url", p.base_url},
@@ -88,6 +118,11 @@ void AppController::send_state() const {
                              {"has_key", has_key}});   // only the fact, never the key itself
     }
 
+    json voices = json::array();
+    for (const auto& voice : kokoro::voices) {
+        const bool installed = std::find(installed_voices_.begin(), installed_voices_.end(), voice.id) != installed_voices_.end();
+        voices.push_back({{"id", voice.id}, {"installed", installed}});
+    }
     send(protocol::app_state({{"app_version", deps_.app_version},
                               {"themes", std::move(themes)},
                               {"theme", settings_.theme},
@@ -111,11 +146,8 @@ void AppController::send_state() const {
                                {{"base_url", settings_.voice_base_url},
                                 {"model", settings_.voice_model}}},
                               {"speech",
-                               {{"voice", settings_.speech_voice},
-                                {"base_url", settings_.speech_base_url},
-                                {"model", settings_.speech_model},
-                                {"rate", settings_.speech_rate},
-                                {"pitch", settings_.speech_pitch}}},
+                               {{"voice", settings_.speech_voice}, {"rate", settings_.speech_rate},
+                                {"voices", std::move(voices)}, {"downloading", downloading_voice_}}},
                               {"overlay",
                                {{"ring", settings_.overlay_ring_color},
                                 {"dot", settings_.overlay_dot_color},
@@ -138,8 +170,15 @@ void AppController::handle_ui_message(std::string_view json_text, ViewId source)
 }
 
 void AppController::on_message(const protocol::AppReady&) {
+    clear_capture(current_source_);  // A reloaded page has a new composer.
     send_state();
     send_history();   // a window that has just loaded needs the conversation so far
+    if (!last_playback_.empty()) send_to_view(current_source_, protocol::speech_playback(last_playback_));
+}
+
+void AppController::report_playback(std::string status) {
+    last_playback_ = std::move(status);
+    send(protocol::speech_playback(last_playback_));
 }
 
 void AppController::on_message(const protocol::VoiceCancel&) {
@@ -147,6 +186,10 @@ void AppController::on_message(const protocol::VoiceCancel&) {
 }
 
 void AppController::on_message(const protocol::CaptureRequest& request) {
+    if (!deps_.run_on_ui || capturing_view_) {
+        send_to_view(current_source_, protocol::host_error("capture_busy", "Capture is busy. Try again in a moment."));
+        return;
+    }
     const settings::ProviderConfig* provider = settings_.find(settings_.provider);
     if (!provider) {
         send(protocol::host_error("capture_failed", "The active provider is not configured."));
@@ -184,53 +227,67 @@ void AppController::on_message(const protocol::CaptureRequest& request) {
         return;
     }
 
-    const capture::FrameResult frame = capture::capture_one(target, 1024);
-    if (!frame.ok()) {
-        send(protocol::host_error("capture_failed", frame.error));
-        return;
+    const std::string destination = provider->label + " / " + provider->model + " (" + endpoint.url->to_string() + ")";
+    capturing_view_ = current_source_;
+    capture_worker_ = std::jthread([this, alive = alive_, capture_frame = deps_.capture_frame, post = deps_.run_on_ui,
+                                    view = current_source_, target, destination,
+                                    remote = !url::is_loopback_host(endpoint.url->host)](std::stop_token stop) {
+        auto frame = capture_frame(target, 1024, stop);
+        capture::EncodedFrameResult encoded;
+        if (!stop.stop_requested()) {
+            if (frame.ok()) encoded = capture::encode_png(frame.frame);
+            else encoded.error = std::move(frame.error);
+        }
+        post([this, alive, stop, view, destination, remote, width = frame.frame.width, height = frame.frame.height,
+              encoded = std::move(encoded)]() mutable {
+            if (!alive->load()) return;
+            capturing_view_.reset();
+            if (stop.stop_requested()) return;
+            if (!encoded.ok()) {
+                send_to_view(view, protocol::host_error("capture_failed", encoded.error));
+                return;
+            }
+            clear_capture(view);
+            const std::string id = "cap_" + std::to_string(next_capture_id_++);
+            auto& draft = draft_captures_[static_cast<size_t>(view)];
+            draft = CaptureConsent{id, ImageInput{"image/png", std::move(encoded.base64)}};
+            send_to_view(view, protocol::capture_preview(id, destination, remote, "image/png",
+                                                         draft->image.base64, width, height));
+        });
+    });
+}
+
+void AppController::clear_capture(ViewId view) {
+    if (capturing_view_ == view) capture_worker_.request_stop();
+    auto& capture = draft_captures_[static_cast<size_t>(view)];
+    if (capture) {
+        send_to_view(view, protocol::capture_cleared(capture->id));
+        capture.reset();
     }
-    const capture::EncodedFrameResult encoded = capture::encode_png(frame.frame);
-    if (!encoded.ok()) {
-        send(protocol::host_error("capture_failed", encoded.error));
-        return;
-    }
-    if (capture_preview_) send_to_view(capture_preview_->source, protocol::capture_cleared(capture_preview_->id));
-    if (pending_capture_) send(protocol::capture_cleared(pending_capture_id_));
-    const std::string capture_id = "cap_" + std::to_string(next_capture_id_++);
-    const std::string destination = provider->label + " (" + endpoint.url->to_string() + ")";
-    capture_preview_ = CaptureConsent{capture_id, current_source_, ImageInput{"image/png", encoded.base64}};
-    send_to_view(current_source_, protocol::capture_preview(capture_id, destination,
-                                                            !url::is_loopback_host(endpoint.url->host),
-                                                            "image/png", encoded.base64,
-                                                            frame.frame.width, frame.frame.height));
 }
 
 void AppController::on_message(const protocol::CaptureResolve& decision) {
-    if (capture_preview_ && capture_preview_->id == decision.capture_id &&
-        capture_preview_->source == current_source_) {
-        const std::string id = capture_preview_->id;
-        if (decision.action == "approve") {
-            if (pending_capture_) send(protocol::capture_cleared(pending_capture_id_));
-            pending_capture_ = std::move(capture_preview_->image);
-            pending_capture_id_ = id;
-            capture_preview_.reset();
-            send(protocol::capture_ready(id));
-            log::info("capture: preview approved and staged for one chat message");
-        } else {
-            capture_preview_.reset();
-            send(protocol::capture_cleared(id));
-            log::info("capture: preview discarded by the user");
-        }
-        return;
+    auto& capture = draft_captures_[static_cast<size_t>(current_source_)];
+    if (!capture || capture->id != decision.capture_id) {
+        send_to_view(current_source_, protocol::host_error("capture_stale", "That screenshot is no longer available."));
+    } else if (decision.action == "discard") {
+        clear_capture(current_source_);
+    } else {
+        capture->approved = true;
+        send_to_view(current_source_, protocol::capture_ready(capture->id));
     }
-    if (decision.action == "discard" && pending_capture_ && pending_capture_id_ == decision.capture_id) {
-        pending_capture_.reset();
-        pending_capture_id_.clear();
-        send(protocol::capture_cleared(decision.capture_id));
-        log::info("capture: approved image removed before use");
-        return;
-    }
-    send(protocol::host_error("capture_stale", "That screenshot is no longer awaiting a decision."));
+}
+
+void AppController::on_message(const protocol::GuidanceStart& m) {
+    log::info("guidance: start requested, goal=" + m.goal);
+}
+
+void AppController::on_message(const protocol::GuidanceNext&) {
+    log::info("guidance: next requested");
+}
+
+void AppController::on_message(const protocol::GuidanceStop&) {
+    log::info("guidance: stop requested");
 }
 
 void AppController::send_history() const {
@@ -326,6 +383,8 @@ void AppController::on_message(const protocol::SetPanel& m) {
 }
 
 void AppController::on_message(const protocol::SetCapturePolicy& m) {
+    clear_capture(ViewId::Main);
+    clear_capture(ViewId::Panel);
     settings_.capture_exclusions = m.exclusions;
     settings_.capture_send_preview = m.send_preview;
     save_settings();
@@ -421,14 +480,10 @@ void AppController::on_message(const protocol::SetProvider& m) {
         send(protocol::host_error("invalid_base_url", parsed.error));
         return;
     }
-    if (capture_preview_) {
-        send_to_view(capture_preview_->source, protocol::capture_cleared(capture_preview_->id));
-        capture_preview_.reset();
-    }
-    if (pending_capture_) {
-        send(protocol::capture_cleared(pending_capture_id_));
-        pending_capture_.reset();
-        pending_capture_id_.clear();
+    if (settings_.provider != provider->id || provider->base_url != parsed.url->to_string() ||
+        provider->model != m.model) {
+        clear_capture(ViewId::Main);
+        clear_capture(ViewId::Panel);
     }
     provider->base_url = parsed.url->to_string();
     provider->model = m.model;
@@ -456,41 +511,42 @@ void AppController::on_message(const protocol::SetVoice& m) {
 }
 
 void AppController::on_message(const protocol::SetSpeech& m) {
-    // The neural server is optional. An empty URL means Windows voices only.
-    std::string base_url;
-    if (!m.base_url.empty()) {
-        const url::BaseUrlResult parsed = url::parse_base_url(m.base_url);
-        if (!parsed.ok()) {
-            send(protocol::host_error("invalid_speech_endpoint", parsed.error));
-            return;
-        }
-        if (!url::is_loopback_host(parsed.url->host)) {
-            send(protocol::host_error("invalid_speech_endpoint",
-                                      "The neural speech server must be on this PC (a localhost URL)."));
-            return;
-        }
-        if (m.model.empty()) {
-            send(protocol::host_error("invalid_speech_endpoint",
-                                      "Enter the neural speech model, or clear the URL to use Windows voices only."));
-            return;
-        }
-        base_url = parsed.url->to_string();
-    }
-    settings_.speech_voice = std::string(text::trim_ascii(m.voice));
-    settings_.speech_base_url = std::move(base_url);
-    settings_.speech_model = m.model;
-    settings_.speech_rate = m.rate;
-    settings_.speech_pitch = m.pitch;
-    save_settings();
+    if (!downloading_voice_.empty()) return;
+    const auto* voice = kokoro::find(m.voice);
+    if (!voice) return;
+    const auto library = deps_.settings_path.parent_path() / "kokoro-v1";
+    auto select = [this, m] {
+        if (std::find(installed_voices_.begin(), installed_voices_.end(), m.voice) == installed_voices_.end())
+            installed_voices_.push_back(m.voice);
+        settings_.speech_voice = m.voice;
+        settings_.speech_rate = m.rate;
+        save_settings();
+        send_state();
+    };
+    if (kokoro::installed(*voice, deps_.speech_bundle, library)) { select(); return; }
+    std::erase(installed_voices_, m.voice);
+    if (!deps_.transport || !deps_.run_on_ui) return;
+    downloading_voice_ = m.voice;
     send_state();
+    voice_download_ = std::jthread([this, voice, library, select, alive = alive_](std::stop_token stop) {
+        auto error = kokoro::download(*voice, library, *deps_.transport, stop);
+        if (stop.stop_requested()) return;
+        deps_.run_on_ui([this, alive, error = std::move(error), select] {
+            if (!alive->load()) return;
+            downloading_voice_.clear();
+            if (error.empty()) select();
+            else {
+                send_state();
+                send(protocol::host_error("voice_download_failed", error));
+            }
+        });
+    });
 }
 
 void AppController::on_message(const protocol::SetApiKey& m) {
-    if (!settings_.find(m.provider)) {
-        send(protocol::host_error("unknown_provider", "That provider is not available."));
-        return;
-    }
-    if (!deps_.credentials || !deps_.credentials->set(key_name(m.provider), m.key)) {
+    const auto name = editable_key_name(m.provider, m.base_url);
+    if (!name) return;
+    if (!deps_.credentials || !deps_.credentials->set(*name, m.key)) {
         send(protocol::host_error("key_not_saved", "Windows Credential Manager refused to store the key."));
         return;
     }
@@ -499,11 +555,9 @@ void AppController::on_message(const protocol::SetApiKey& m) {
 }
 
 void AppController::on_message(const protocol::ClearApiKey& m) {
-    if (!settings_.find(m.provider)) {
-        send(protocol::host_error("unknown_provider", "That provider is not available."));
-        return;
-    }
-    if (!deps_.credentials || !deps_.credentials->erase(key_name(m.provider))) {
+    const auto name = editable_key_name(m.provider, m.base_url);
+    if (!name) return;
+    if (!deps_.credentials || !deps_.credentials->erase(*name)) {
         send(protocol::host_error("key_not_removed", "The key could not be removed from Windows Credential Manager."));
         return;
     }
@@ -516,6 +570,8 @@ void AppController::on_message(const protocol::ChatClear&) {
         send(protocol::host_error("busy", "Stop the current reply before clearing the conversation."));
         return;
     }
+    clear_capture(ViewId::Main);
+    clear_capture(ViewId::Panel);
     conversation_.clear();
     send(protocol::chat_cleared());
 }
@@ -525,7 +581,7 @@ void AppController::on_message(const protocol::ChatCancel& m) {
 }
 
 void AppController::on_message(const protocol::ChatSend& m) {
-    if (const auto refusal = begin_chat(m.request_id, m.text, current_source_, false)) {
+    if (const auto refusal = begin_chat(m.request_id, m.text, current_source_, false, m.capture_id)) {
         send(protocol::chat_error(m.request_id, refusal->code, refusal->message));
     }
 }
@@ -534,7 +590,7 @@ void AppController::on_message(const protocol::ChatSend& m) {
 // sent to the UI in that case, so the caller decides where the reason is shown.
 std::optional<AppController::ChatRefusal> AppController::begin_chat(const std::string& request_id,
                                                                     const std::string& text, ViewId source,
-                                                                    bool voice_request) {
+                                                                    bool voice_request, std::string_view capture_id) {
     if (busy_) return ChatRefusal{"busy", "A reply is already in progress."};
     const settings::ProviderConfig provider = settings_.active();
     if (provider.model.empty()) {
@@ -544,7 +600,7 @@ std::optional<AppController::ChatRefusal> AppController::begin_chat(const std::s
     if (!endpoint.ok()) return ChatRefusal{"not_configured", endpoint.error};
     std::string api_key;
     if (deps_.credentials) {
-        if (auto stored = deps_.credentials->get(key_name(provider.id))) api_key = std::move(*stored);
+        if (auto stored = deps_.credentials->get(key_name(provider.id, *endpoint.url))) api_key = std::move(*stored);
     }
     // A server on this PC may need no key. Anything else does.
     if (api_key.empty() && !url::is_loopback_host(endpoint.url->host)) {
@@ -554,6 +610,10 @@ std::optional<AppController::ChatRefusal> AppController::begin_chat(const std::s
         return ChatRefusal{"bad_response", "The app is not fully initialised."};
     }
 
+    auto& capture = draft_captures_[static_cast<size_t>(source)];
+    if (!capture_id.empty() && (!capture || !capture->approved || capture->id != capture_id)) {
+        return ChatRefusal{"capture_stale", "Review the screenshot for this message again."};
+    }
     conversation_.push_back({Role::User, text});
     busy_ = true;
     active_source_ = source;
@@ -573,11 +633,10 @@ std::optional<AppController::ChatRefusal> AppController::begin_chat(const std::s
     options.model = provider.model;
     options.max_output_tokens = provider.max_output_tokens;
     std::vector<ImageInput> images;
-    if (pending_capture_) {
-        images.push_back(std::move(*pending_capture_));
-        pending_capture_.reset();
-        send(protocol::capture_used(pending_capture_id_));
-        pending_capture_id_.clear();
+    if (!capture_id.empty()) {
+        images.push_back(std::move(capture->image));
+        send_to_view(source, protocol::capture_used(capture->id));
+        capture.reset();
     }
 
     if (worker_.joinable()) worker_.join();   // the previous worker has finished; reclaim it

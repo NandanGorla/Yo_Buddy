@@ -5,6 +5,8 @@
 #include <condition_variable>
 #include <d3d11.h>
 #include <mutex>
+#include <memory>
+#include <wil/resource.h>
 #include <wincodec.h>
 
 #include <winrt/base.h>
@@ -27,12 +29,8 @@ using winrt::Windows::Graphics::DirectX::DirectXPixelFormat;
 
 struct CaptureState {
     std::mutex mutex;
-    std::condition_variable ready;
-    com_ptr<ID3D11Texture2D> texture;
-    int width = 0;
-    int height = 0;
-    bool done = false;
-    std::string error;
+    std::condition_variable_any ready;
+    bool frame_available = false;
 };
 
 template <typename T>
@@ -72,13 +70,14 @@ std::string base64_encode(const std::uint8_t* data, std::size_t size) {
 
 }  // namespace
 
-FrameResult capture_one(const TargetResult& target, int max_dimension) {
+FrameResult capture_one(const TargetResult& target, int max_dimension, std::stop_token stop) {
     if (!target.ok()) return {{}, target.error.empty() ? "Capture target is invalid." : target.error};
     if (max_dimension < 64 || max_dimension > 8192) return {{}, "Capture size limit is invalid."};
     if (target.window && is_buddy_window(target.window)) return {{}, "Buddy windows cannot be captured."};
 
     try {
         winrt::init_apartment(winrt::apartment_type::multi_threaded);
+        const auto apartment = wil::scope_exit([] { winrt::uninit_apartment(); });
         com_ptr<ID3D11DeviceContext> context;
         const com_ptr<ID3D11Device> device = make_device(context);
         auto dxgi_device = device.as<IDXGIDevice>();
@@ -113,44 +112,41 @@ FrameResult capture_one(const TargetResult& target, int max_dimension) {
         const auto pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
             capture_device, DirectXPixelFormat::B8G8R8A8UIntNormalized, 1, size);
         auto session = pool.CreateCaptureSession(item);
-        CaptureState state;
-        auto token = pool.FrameArrived([&](Direct3D11CaptureFramePool const& sender, winrt::Windows::Foundation::IInspectable const&) {
-            auto frame = sender.TryGetNextFrame();
-            if (!frame) return;
-            auto texture = query_dxgi<ID3D11Texture2D>(frame.Surface());
+        auto state = std::make_shared<CaptureState>();
+        auto arrived = pool.FrameArrived(winrt::auto_revoke, [state](auto const&, auto const&) {
             {
-                std::lock_guard lock(state.mutex);
-                state.texture = std::move(texture);
-                state.width = frame.ContentSize().Width;
-                state.height = frame.ContentSize().Height;
-                state.done = true;
+                std::lock_guard lock(state->mutex);
+                state->frame_available = true;
             }
-            state.ready.notify_one();
+            state->ready.notify_one();
         });
         session.StartCapture();
         {
-            std::unique_lock lock(state.mutex);
-            if (!state.ready.wait_for(lock, std::chrono::seconds(3), [&] { return state.done; })) {
-                pool.FrameArrived(token);
+            std::unique_lock lock(state->mutex);
+            if (!state->ready.wait_for(lock, stop, std::chrono::seconds(3), [&] { return state->frame_available; })) {
+                if (stop.stop_requested()) return {{}, "Capture cancelled."};
                 return {{}, "Timed out waiting for a screen frame."};
             }
         }
-        session = nullptr;
-        pool.FrameArrived(token);
-
-        const int scale = std::max(1, (std::max(state.width, state.height) + max_dimension - 1) / max_dimension);
-        const int width = state.width / scale;
-        const int height = state.height / scale;
-        Frame result{width, height, width * 4, std::vector<std::uint8_t>(static_cast<std::size_t>(width) * height * 4)};
+        auto frame = pool.TryGetNextFrame();
+        if (!frame) return {{}, "The screen frame is no longer available."};
+        const auto content = frame.ContentSize();
+        auto texture = query_dxgi<ID3D11Texture2D>(frame.Surface());
         D3D11_TEXTURE2D_DESC desc{};
-        state.texture->GetDesc(&desc);
+        texture->GetDesc(&desc);
+        if (content.Width <= 0 || content.Height <= 0 || static_cast<UINT>(content.Width) > desc.Width ||
+            static_cast<UINT>(content.Height) > desc.Height) return {{}, "The capture target changed size. Try again."};
+        const int scale = std::max(1, (std::max(content.Width, content.Height) + max_dimension - 1) / max_dimension);
+        const int width = std::max(1, content.Width / scale);
+        const int height = std::max(1, content.Height / scale);
+        Frame result{width, height, width * 4, std::vector<std::uint8_t>(static_cast<std::size_t>(width) * height * 4)};
         desc.Usage = D3D11_USAGE_STAGING;
         desc.BindFlags = 0;
         desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
         desc.MiscFlags = 0;
         com_ptr<ID3D11Texture2D> staging;
         winrt::check_hresult(device->CreateTexture2D(&desc, nullptr, staging.put()));
-        context->CopyResource(staging.get(), state.texture.get());
+        context->CopyResource(staging.get(), texture.get());
         D3D11_MAPPED_SUBRESOURCE mapped{};
         winrt::check_hresult(context->Map(staging.get(), 0, D3D11_MAP_READ, 0, &mapped));
         for (int y = 0; y < height; ++y) {
@@ -175,6 +171,7 @@ EncodedFrameResult encode_png(const Frame& frame) {
     }
     try {
         winrt::init_apartment(winrt::apartment_type::multi_threaded);
+        const auto apartment = wil::scope_exit([] { winrt::uninit_apartment(); });
         winrt::com_ptr<IWICImagingFactory> factory;
         winrt::check_hresult(CoCreateInstance(CLSID_WICImagingFactory2, nullptr, CLSCTX_INPROC_SERVER,
                                               IID_PPV_ARGS(factory.put())));

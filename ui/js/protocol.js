@@ -41,7 +41,8 @@ function hasExactly(obj, keys) {
 const OUTGOING = {
   'app.ready': (p) => hasExactly(p, []),
   'chat.send': (p) =>
-    hasExactly(p, ['request_id', 'text']) &&
+    (hasExactly(p, ['request_id', 'text']) ||
+      (hasExactly(p, ['request_id', 'text', 'capture_id']) && isId(p.capture_id))) &&
     isId(p.request_id) &&
     typeof p.text === 'string' &&
     p.text.length > 0 &&
@@ -69,17 +70,14 @@ const OUTGOING = {
     typeof p.model === 'string' &&
     MODEL_RE.test(p.model) &&
     p.model.length > 0,
-  // base_url and model may be empty: no neural speech server, Windows voices only.
   'settings.set_speech': (p) =>
-    hasExactly(p, ['voice', 'base_url', 'model', 'rate', 'pitch']) &&
-    isString(p.voice, 512) &&
-    isString(p.base_url, MAX_BASE_URL) &&
-    typeof p.model === 'string' && MODEL_RE.test(p.model) &&
-    Number.isInteger(p.rate) && p.rate >= -10 && p.rate <= 10 &&
-    Number.isInteger(p.pitch) && p.pitch >= -10 && p.pitch <= 10,
+    hasExactly(p, ['voice', 'rate']) && isKokoroId(p.voice) &&
+    Number.isInteger(p.rate) && p.rate >= -10 && p.rate <= 10,
   'settings.set_api_key': (p) =>
-    hasExactly(p, ['provider', 'key']) && isId(p.provider) && typeof p.key === 'string' && API_KEY_RE.test(p.key),
-  'settings.clear_api_key': (p) => hasExactly(p, ['provider']) && isId(p.provider),
+    hasExactly(p, ['provider', 'base_url', 'key']) && isId(p.provider) &&
+    isString(p.base_url, MAX_BASE_URL) && p.base_url.length > 0 && typeof p.key === 'string' && API_KEY_RE.test(p.key),
+  'settings.clear_api_key': (p) => hasExactly(p, ['provider', 'base_url']) && isId(p.provider) &&
+    isString(p.base_url, MAX_BASE_URL) && p.base_url.length > 0,
   'settings.set_hotkey': (p) => hasExactly(p, ['hotkey']) && isString(p.hotkey, 64) && p.hotkey.length > 0,
   'settings.set_panel': (p) =>
     hasExactly(p, ['hide_on_click_away', 'pinned', 'captions_first']) &&
@@ -163,13 +161,13 @@ const isOverlayState = (o) =>
   isColor(o.caption);
 const isVoiceConfig = (v) =>
   hasExactly(v, ['base_url', 'model']) && isString(v.base_url, MAX_BASE_URL) && isString(v.model, 128);
+const isKokoroId = (id) => typeof id === 'string' && /^[ab][fm]_[a-z]{2,16}$/.test(id);
 const isSpeechConfig = (v) =>
-  hasExactly(v, ['voice', 'base_url', 'model', 'rate', 'pitch']) &&
-  isString(v.voice, 512) &&
-  isString(v.base_url, MAX_BASE_URL) &&
-  typeof v.model === 'string' && MODEL_RE.test(v.model) &&
+  hasExactly(v, ['voice', 'rate', 'voices', 'downloading']) && isKokoroId(v.voice) &&
   Number.isInteger(v.rate) && v.rate >= -10 && v.rate <= 10 &&
-  Number.isInteger(v.pitch) && v.pitch >= -10 && v.pitch <= 10;
+  (v.downloading === '' || isKokoroId(v.downloading)) &&
+  Array.isArray(v.voices) && v.voices.length <= 28 &&
+  v.voices.every((item) => hasExactly(item, ['id', 'installed']) && isKokoroId(item.id) && isBool(item.installed));
 
 const isHistoryMessage = (m) =>
   hasExactly(m, ['role', 'text']) && ['user', 'assistant'].includes(m.role) && isString(m.text);
@@ -201,6 +199,7 @@ const INCOMING = {
     p.providers.length <= 32 &&
     p.providers.every(isProvider) &&
     isBool(p.busy),
+  'speech.playback': (p) => hasExactly(p, ['status']) && isString(p.status, 4000),
   'voice.state': (p) =>
     hasExactly(p, ['state', 'error']) &&
     ['idle', 'listening', 'listening_toggle', 'transcribing', 'error'].includes(p.state) &&
@@ -240,7 +239,7 @@ const INCOMING = {
     isString(p.message, 4000),
   'capture.preview': (p) =>
     hasExactly(p, ['capture_id', 'destination', 'remote', 'media_type', 'base64', 'width', 'height']) &&
-    isId(p.capture_id) && isString(p.destination, MAX_BASE_URL + 80) && p.destination.length > 0 && isBool(p.remote) &&
+    isId(p.capture_id) && isString(p.destination, MAX_BASE_URL + 256) && p.destination.length > 0 && isBool(p.remote) &&
     p.media_type === 'image/png' &&
     isString(p.base64, MAX_CAPTURE_BASE64) && p.base64.length > 0 &&
     Number.isInteger(p.width) && p.width > 0 && p.width <= 8192 &&

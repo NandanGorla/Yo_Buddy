@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -26,7 +27,7 @@ struct FrameResult {
 
 // Captures one explicit frame through Windows Graphics Capture. The result is BGRA8 and is
 // downscaled so a provider request cannot accidentally consume an unbounded desktop image.
-FrameResult capture_one(const TargetResult& target, int max_dimension = 1920);
+FrameResult capture_one(const TargetResult& target, int max_dimension = 1920, std::stop_token stop = {});
 
 struct EncodedFrameResult {
     std::string base64;

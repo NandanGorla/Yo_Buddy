@@ -38,14 +38,8 @@ struct Settings {
     std::string voice_base_url = "http://127.0.0.1:8000/v1";
     std::string voice_model = "whisper-1";
 
-    // Spoken output. Windows' built-in voices are the default and need no server. A local neural
-    // speech server is optional: an empty speech_base_url means it is not used, so by default no
-    // reply text is posted anywhere to be spoken.
-    std::string speech_voice;                 // installed Windows voice; empty: the system default
-    std::string speech_base_url;              // loopback only
-    std::string speech_model;
-    int speech_rate = 0;                      // -10..10
-    int speech_pitch = 0;                     // -10..10
+    std::string speech_voice = "af_heart";
+    int speech_rate = 0;  // -10..10, normal at zero
 
     // Capture is always user-triggered. These executable/window-name fragments are excluded
     // before a frame can be shown or sent, and preview remains required for remote endpoints.

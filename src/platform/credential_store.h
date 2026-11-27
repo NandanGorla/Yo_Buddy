@@ -8,7 +8,7 @@ namespace buddy {
 
 // ICredentialStore backed by Windows Credential Manager (generic credentials, encrypted by
 // Windows for the signed-in user). Entries show up in Control Panel > Credential Manager as
-// "<prefix><name>", e.g. "Buddy/apikey/anthropic".
+// "<prefix><name>", e.g. "Buddy/apikey/anthropic/https://api.anthropic.com".
 class WinCredentialStore final : public ICredentialStore {
 public:
     explicit WinCredentialStore(std::wstring target_prefix = L"Buddy/");

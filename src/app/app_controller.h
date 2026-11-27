@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
@@ -21,6 +22,7 @@
 #include "providers/http.h"
 #include "providers/local_endpoint.h"
 #include "providers/provider.h"
+#include "platform/screen_capture.h"
 
 namespace buddy {
 
@@ -42,6 +44,7 @@ public:
         std::filesystem::path settings_path;
         std::vector<std::filesystem::path> theme_folders;
         std::string app_version;
+        std::filesystem::path speech_bundle;
         // Delivers one protocol message (JSON text) to the web UI. Called on the UI thread only.
         std::function<void(const std::string& json)> send_to_ui;
         std::function<void(ViewId, const std::string& json)> send_to_view;
@@ -54,6 +57,7 @@ public:
         std::function<void(bool show_settings)> open_main;    // bring up the main window
         std::function<void(const protocol::OverlayDebug&)> overlay_debug;
         std::function<HWND(ViewId)> capture_foreground_window;
+        std::function<capture::FrameResult(const capture::TargetResult&, int, std::stop_token)> capture_frame = capture::capture_one;
 
         // Voice (M3). Optional as well.
         std::function<void(std::string text)> speak;          // read a finished reply aloud
@@ -86,6 +90,7 @@ public:
     void set_panel_size(int width_dip, int height_dip);
     void set_panel_pinned(bool pinned);
     void set_muted(bool muted);
+    void report_playback(std::string status);
     // Sends transcribed speech as a chat message, as if it had been typed. When it cannot be
     // sent (a reply is still running, no model chosen, ...) the reason goes out as a voice.state
     // error, because no window sent the request and so none would show a chat.error for it.
@@ -96,9 +101,6 @@ public:
 
     const theme::Theme& active_theme() const;
     bool chat_in_progress() const { return busy_; }
-
-    // The Credential Manager entry name for a provider's API key.
-    static std::string key_name(std::string_view provider_id);
 
 private:
     struct DeltaBuffer;
@@ -129,6 +131,9 @@ private:
     void on_message(const protocol::LocalTestModel&);
     void on_message(const protocol::CaptureRequest&);
     void on_message(const protocol::CaptureResolve&);
+    void on_message(const protocol::GuidanceStart&);
+    void on_message(const protocol::GuidanceNext&);
+    void on_message(const protocol::GuidanceStop&);
 
     void send_history() const;
 
@@ -137,7 +142,10 @@ private:
         std::string message;   // written for the user
     };
     std::optional<ChatRefusal> begin_chat(const std::string& request_id, const std::string& text,
-                                          ViewId source, bool voice_request);
+                                          ViewId source, bool voice_request, std::string_view capture_id = {});
+
+    void clear_capture(ViewId view);
+    std::optional<std::string> editable_key_name(std::string_view provider_id, std::string_view displayed_url);
 
     void flush_deltas(const std::string& request_id, DeltaBuffer& buffer);
     void finish_chat(const std::string& request_id, const ChatResult& result);
@@ -151,14 +159,19 @@ private:
     std::string active_request_;
     std::string reply_so_far_;
     std::string active_model_;
-    std::optional<ImageInput> pending_capture_;
+    std::string last_playback_;
+    std::vector<std::string> installed_voices_;
+    std::string downloading_voice_;
+    std::jthread voice_download_;
     struct CaptureConsent {
         std::string id;
-        ViewId source = ViewId::Main;
         ImageInput image;
+        bool approved = false;
     };
-    std::optional<CaptureConsent> capture_preview_;
-    std::string pending_capture_id_;
+    // Each WebView has its own composer. A capture stays with that composer until sent or cleared.
+    std::array<std::optional<CaptureConsent>, 2> draft_captures_;
+    std::optional<ViewId> capturing_view_;
+    std::jthread capture_worker_;
     std::uint64_t next_capture_id_ = 1;
     ViewId active_source_ = ViewId::Main;
     bool active_voice_request_ = false;

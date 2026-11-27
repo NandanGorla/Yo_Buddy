@@ -1,4 +1,5 @@
 #include "core/protocol.h"
+#include "core/kokoro_catalog.h"
 
 #include <initializer_list>
 
@@ -60,13 +61,19 @@ ParseResult parse_payload(const std::string& type, const json& p) {
         return ok(AppReady{});
     }
     if (type == "chat.send") {
-        if (!has_exactly(p, {"request_id", "text"})) return bad_payload(type, "expected request_id and text");
+        const auto* capture_id = string_field(p, "capture_id");
+        if (p.contains("capture_id")) {
+            if (!has_exactly(p, {"request_id", "text", "capture_id"}) || !capture_id || !is_valid_id(*capture_id))
+                return bad_payload(type, "expected a valid capture_id with request_id and text");
+        } else if (!has_exactly(p, {"request_id", "text"})) {
+            return bad_payload(type, "expected request_id and text");
+        }
         const auto* id = string_field(p, "request_id");
         const auto* text = string_field(p, "text");
         if (!id || !is_valid_id(*id)) return bad_payload(type, "request_id is not a valid id");
         if (!text || text->empty()) return bad_payload(type, "text must be a non-empty string");
         if (text->size() > kMaxChatTextBytes) return bad_payload(type, "text is too long");
-        return ok(ChatSend{*id, *text});
+        return ok(ChatSend{*id, *text, capture_id ? *capture_id : ""});
     }
     if (type == "chat.cancel") {
         if (!has_exactly(p, {"request_id"})) return bad_payload(type, "expected request_id");
@@ -124,38 +131,32 @@ ParseResult parse_payload(const std::string& type, const json& p) {
         return ok(SetVoice{*base_url, *model});
     }
     if (type == "settings.set_speech") {
-        if (!has_exactly(p, {"voice", "base_url", "model", "rate", "pitch"}))
-            return bad_payload(type, "expected voice, base_url, model, rate and pitch");
+        if (!has_exactly(p, {"voice", "rate"})) return bad_payload(type, "expected voice and rate");
         const auto* voice = string_field(p, "voice");
-        const auto* base_url = string_field(p, "base_url");
-        const auto* model = string_field(p, "model");
         const auto rate = integer_field(p, "rate");
-        const auto pitch = integer_field(p, "pitch");
-        // base_url and model may be empty: that switches the neural server off (Windows voices only).
-        if (!voice || voice->size() > kMaxSpeechVoiceLength) return bad_payload(type, "voice is too long");
-        if (!base_url || base_url->size() > kMaxBaseUrlLength) return bad_payload(type, "base_url is too long");
-        if (!model || !is_valid_model(*model)) return bad_payload(type, "model has invalid characters");
+        if (!voice || !kokoro::find(*voice)) return bad_payload(type, "unknown Kokoro voice");
         if (!rate || *rate < -10 || *rate > 10) return bad_payload(type, "rate must be a whole number from -10 to 10");
-        if (!pitch || *pitch < -10 || *pitch > 10) {
-            return bad_payload(type, "pitch must be a whole number from -10 to 10");
-        }
-        return ok(SetSpeech{*voice, *base_url, *model, static_cast<int>(*rate), static_cast<int>(*pitch)});
+        return ok(SetSpeech{*voice, static_cast<int>(*rate)});
     }
     if (type == "settings.set_api_key") {
-        if (!has_exactly(p, {"provider", "key"})) return bad_payload(type, "expected provider and key");
+        if (!has_exactly(p, {"provider", "base_url", "key"})) return bad_payload(type, "expected provider, base_url and key");
+        const auto* endpoint = string_field(p, "base_url");
+        if (!endpoint || endpoint->empty() || endpoint->size() > kMaxBaseUrlLength) return bad_payload(type, "invalid base_url");
         const auto* provider = string_field(p, "provider");
         const auto* key = string_field(p, "key");
         if (!provider || !is_valid_id(*provider)) return bad_payload(type, "provider is not a valid id");
         if (!key || !is_valid_api_key(*key)) {
             return bad_payload(type, "key must be 1 to 512 printable ASCII characters without spaces");
         }
-        return ok(SetApiKey{*provider, *key});
+        return ok(SetApiKey{*provider, *endpoint, *key});
     }
     if (type == "settings.clear_api_key") {
-        if (!has_exactly(p, {"provider"})) return bad_payload(type, "expected provider");
+        if (!has_exactly(p, {"provider", "base_url"})) return bad_payload(type, "expected provider and base_url");
+        const auto* endpoint = string_field(p, "base_url");
+        if (!endpoint || endpoint->empty() || endpoint->size() > kMaxBaseUrlLength) return bad_payload(type, "invalid base_url");
         const auto* provider = string_field(p, "provider");
         if (!provider || !is_valid_id(*provider)) return bad_payload(type, "provider is not a valid id");
-        return ok(ClearApiKey{*provider});
+        return ok(ClearApiKey{*provider, *endpoint});
     }
     if (type == "ui.log") {
         if (!has_exactly(p, {"level", "message"})) return bad_payload(type, "expected level and message");
@@ -255,6 +256,22 @@ ParseResult parse_payload(const std::string& type, const json& p) {
             return bad_payload(type, "invalid capture decision");
         }
         return ok(CaptureResolve{*id, *action});
+    }
+    if (type == "guidance.start") {
+        if (!has_exactly(p, {"goal", "target_hwnd"})) return bad_payload(type, "expected goal and target_hwnd");
+        const auto* goal = string_field(p, "goal");
+        if (!goal || goal->empty() || goal->size() > 500) return bad_payload(type, "goal must be a non-empty string ≤500 chars");
+        auto hwnd_field = integer_field(p, "target_hwnd");
+        if (!hwnd_field) return bad_payload(type, "target_hwnd must be an integer");
+        return ok(GuidanceStart{*goal, static_cast<std::uintptr_t>(*hwnd_field)});
+    }
+    if (type == "guidance.next") {
+        if (!has_exactly(p, {})) return bad_payload(type, "expected an empty payload");
+        return ok(GuidanceNext{});
+    }
+    if (type == "guidance.stop") {
+        if (!has_exactly(p, {})) return bad_payload(type, "expected an empty payload");
+        return ok(GuidanceStop{});
     }
     return fail("unknown_type", "unknown message type");
 }
@@ -390,6 +407,36 @@ std::string capture_used(std::string_view capture_id) {
 
 std::string voice_state(std::string_view state, std::string_view error) {
     return make_message("voice.state", {{"state", state}, {"error", error}});
+}
+
+std::string speech_playback(std::string_view status) {
+    return make_message("speech.playback", {{"status", status}});
+}
+
+std::string guidance_step(int step_number, int element_id,
+                          std::string_view instruction, std::string_view highlight,
+                          std::string_view expect, std::string_view why,
+                          int element_x, int element_y, int element_w, int element_h) {
+    return make_message("guidance.step", {
+        {"step_number", step_number},
+        {"element_id",  element_id},
+        {"instruction", instruction},
+        {"highlight",   highlight},
+        {"expect",      expect},
+        {"why",         why},
+        {"element_x",   element_x},
+        {"element_y",   element_y},
+        {"element_w",   element_w},
+        {"element_h",   element_h},
+    });
+}
+
+std::string guidance_done(std::string_view reason) {
+    return make_message("guidance.done", {{"reason", reason}});
+}
+
+std::string guidance_error(std::string_view code, std::string_view detail) {
+    return make_message("guidance.error", {{"code", code}, {"detail", detail}});
 }
 
 }  // namespace buddy::protocol

@@ -4,8 +4,6 @@
 #include <dwrite.h>
 #include <algorithm>
 #include <cmath>
-#include <cstring>
-#include <dwmapi.h>
 #include <type_traits>
 #include <utility>
 #include <wrl/client.h>
@@ -26,12 +24,13 @@ constexpr LONG kIndicatorOffsetPixels = 24;
 constexpr ULONGLONG kIndicatorBlinkIntervalMs = 500;
 constexpr ULONGLONG kCaptionExpandDurationMs = 350;
 
-template <typename T>
-T* as(void* value) {
-    return static_cast<T*>(value);
+D2D1_COLOR_F visible_color(COLORREF color) {
+    // Pure black is the window's transparency key. Preserve black foreground strokes.
+    if (color == kTransparentKey) color = RGB(1, 1, 1);
+    return D2D1::ColorF(GetRValue(color) / 255.f, GetGValue(color) / 255.f, GetBValue(color) / 255.f);
 }
 
-void draw_arrow(ID2D1HwndRenderTarget* target, ID2D1Factory* factory, ID2D1Brush* brush,
+void draw_arrow(ID2D1RenderTarget* target, ID2D1Factory* factory, ID2D1Brush* brush,
                 D2D1_POINT_2F start, D2D1_POINT_2F end) {
     target->DrawLine(start, end, brush, 3.0f);
     const float dx = end.x - start.x;
@@ -89,7 +88,11 @@ bool OverlayWindow::create() {
         log::error("overlay: CreateWindowExW failed with error " + std::to_string(GetLastError()));
         return false;
     }
-    SetLayeredWindowAttributes(hwnd_, kTransparentKey, 0, LWA_COLORKEY);
+    if (!SetLayeredWindowAttributes(hwnd_, kTransparentKey, 0, LWA_COLORKEY)) {
+        log::error("overlay: could not enable the transparent background");
+        destroy();
+        return false;
+    }
     if (!SetWindowDisplayAffinity(hwnd_, WDA_EXCLUDEFROMCAPTURE)) {
         log::warn("overlay: SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE) failed with error " +
                   std::to_string(GetLastError()));
@@ -102,57 +105,22 @@ bool OverlayWindow::create() {
 }
 
 bool OverlayWindow::create_device() {
-    ComPtr<ID2D1Factory> factory;
-    if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, factory.GetAddressOf()))) return false;
-    factory_ = factory.Detach();
-    resize();
-    return render_target_ != nullptr;
-}
-
-void OverlayWindow::resize() {
-    if (!hwnd_ || !factory_) return;
-    RECT rect{};
-    GetClientRect(hwnd_, &rect);
-    if (render_target_) {
-        as<ID2D1HwndRenderTarget>(render_target_)->Resize(
-            D2D1::SizeU(static_cast<UINT32>(rect.right), static_cast<UINT32>(rect.bottom)));
-        return;
-    }
-    ComPtr<ID2D1HwndRenderTarget> target;
-    const auto props = D2D1::RenderTargetProperties();
-    const auto hwnd_props = D2D1::HwndRenderTargetProperties(
-        hwnd_, D2D1::SizeU(static_cast<UINT32>(rect.right), static_cast<UINT32>(rect.bottom)));
-    if (FAILED(as<ID2D1Factory>(factory_)->CreateHwndRenderTarget(props, hwnd_props, &target))) return;
-    render_target_ = target.Detach();
-    // Indicator and drawing coordinates are physical pixels, matching GetCursorPos and
-    // the per-monitor-aware overlay window. Do not let Direct2D scale them with monitor DPI.
-    as<ID2D1HwndRenderTarget>(render_target_)->SetDpi(96.0f, 96.0f);
-    ComPtr<ID2D1SolidColorBrush> brush;
+    if (!factory_ && FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, factory_.GetAddressOf()))) return false;
+    // A color-keyed layered window presents its redirected GDI surface. Draw into its
+    // paint DC, in physical pixels, so the compositor receives the same surface we paint.
+    const auto props = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), 96.f, 96.f);
+    if (FAILED(factory_->CreateDCRenderTarget(&props, &render_target_))) return false;
     const auto highlight = theme_->overlay.find("highlight");
-    const COLORREF color = win::color_from_hex(highlight == theme_->overlay.end() ? "#ffb000" : highlight->second,
-                                               RGB(255, 176, 0));
-    const auto d2d_color = D2D1::ColorF(GetRValue(color) / 255.0f, GetGValue(color) / 255.0f,
-                                        GetBValue(color) / 255.0f);
-    if (FAILED(as<ID2D1HwndRenderTarget>(render_target_)->CreateSolidColorBrush(d2d_color, &brush))) return;
-    brush_ = brush.Detach();
-    const auto make_brush = [&](const char* name, COLORREF fallback, void** output) {
-        const std::string& configured = std::strcmp(name, "ring") == 0
-                                            ? ring_color_
-                                            : (std::strcmp(name, "dot") == 0 ? dot_color_ : caption_color_);
-        const COLORREF value = win::color_from_hex(configured, fallback);
-        const auto color_value = D2D1::ColorF(GetRValue(value) / 255.0f, GetGValue(value) / 255.0f,
-                                              GetBValue(value) / 255.0f);
-        ComPtr<ID2D1SolidColorBrush> result;
-        if (FAILED(as<ID2D1HwndRenderTarget>(render_target_)->CreateSolidColorBrush(color_value, &result))) {
-            return false;
-        }
-        *output = result.Detach();
-        return true;
-    };
-    if (!make_brush("ring", color, &ring_brush_) || !make_brush("dot", RGB(255, 255, 255), &dot_brush_) ||
-        !make_brush("caption-text", RGB(255, 255, 255), &text_brush_)) {
-        return;
+    const auto color = win::color_from_hex(highlight == theme_->overlay.end() ? "" : highlight->second, RGB(255,176,0));
+    if (FAILED(render_target_->CreateSolidColorBrush(visible_color(color), &brush_)) ||
+        FAILED(render_target_->CreateSolidColorBrush(visible_color(win::color_from_hex(ring_color_, color)), &ring_brush_)) ||
+        FAILED(render_target_->CreateSolidColorBrush(visible_color(win::color_from_hex(dot_color_, RGB(255,255,255))), &dot_brush_)) ||
+        FAILED(render_target_->CreateSolidColorBrush(visible_color(win::color_from_hex(caption_color_, RGB(255,255,255))), &text_brush_))) {
+        discard_target();
+        return false;
     }
+    if (text_format_) return true;
     ComPtr<IDWriteFactory> write_factory;
     ComPtr<IDWriteTextFormat> text_format;
     if (SUCCEEDED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
@@ -160,23 +128,31 @@ void OverlayWindow::resize() {
         SUCCEEDED(write_factory->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
                                                   DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 16.0f,
                                                   L"", &text_format))) {
-        text_format_ = text_format.Detach();
+        text_format_ = std::move(text_format);
     }
+    return true;
 }
 
-void OverlayWindow::paint() {
-    if (!render_target_ || !brush_) return;
-    auto* target = as<ID2D1HwndRenderTarget>(render_target_);
-    auto* brush = as<ID2D1SolidColorBrush>(brush_);
+void OverlayWindow::paint(HDC dc, const RECT& area) {
+    if (IsRectEmpty(&area)) return;
+    if ((!render_target_ && !create_device()) || FAILED(render_target_->BindDC(dc, &area))) {
+        if (!paint_error_logged_) log::warn("overlay: could not bind the window paint surface");
+        paint_error_logged_ = true;
+        discard_target();
+        return;
+    }
+    auto* target = render_target_.Get();
+    auto* brush = brush_.Get();
     target->BeginDraw();
+    target->SetTransform(D2D1::Matrix3x2F::Translation(-static_cast<float>(area.left), -static_cast<float>(area.top)));
     target->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
     const ULONGLONG now = GetTickCount64();
     for (const auto& command : commands_) {
         std::visit(
-            [target, brush, now, text_format = text_format_, factory = factory_](const auto& item) {
+            [target, brush, now, text_format = text_format_.Get(), factory = factory_.Get()](const auto& item) {
                 using T = std::decay_t<decltype(item)>;
                 if constexpr (std::is_same_v<T, overlay::Arrow>) {
-                    draw_arrow(target, as<ID2D1Factory>(factory), brush,
+                    draw_arrow(target, factory, brush,
                                D2D1::Point2F(static_cast<float>(item.x1), static_cast<float>(item.y1)),
                                D2D1::Point2F(static_cast<float>(item.x2), static_cast<float>(item.y2)));
                 } else if constexpr (std::is_same_v<T, overlay::Circle>) {
@@ -200,7 +176,7 @@ void OverlayWindow::paint() {
                     if (text_format) {
                         const std::wstring text = win::widen(item.text);
                         target->DrawTextW(text.c_str(), static_cast<UINT32>(text.size()),
-                                          as<IDWriteTextFormat>(text_format), rect, brush);
+                                          text_format, rect, brush);
                     }
                 }
             },
@@ -230,23 +206,29 @@ void OverlayWindow::paint() {
                             static_cast<float>(indicator_.x) + capsule_width,
                             static_cast<float>(indicator_.y) + radius),
                 radius, radius);
-            target->DrawRoundedRectangle(capsule, as<ID2D1Brush>(ring_brush_), 3.0f);
+            target->DrawRoundedRectangle(capsule, ring_brush_.Get(), 3.0f);
             if (showing_caption && text_format_ && capsule_width > 8.0f) {
                 const auto rect = D2D1::RectF(static_cast<float>(indicator_.x + 12),
                                               static_cast<float>(indicator_.y - radius + 2),
                                               static_cast<float>(indicator_.x + capsule_width - 8),
                                               static_cast<float>(indicator_.y + radius - 2));
                 target->DrawTextW(caption_.c_str(), static_cast<UINT32>(caption_.size()),
-                                  as<IDWriteTextFormat>(text_format_), rect, as<ID2D1Brush>(text_brush_));
+                                  text_format_.Get(), rect, text_brush_.Get());
             }
         } else {
-            target->DrawEllipse(D2D1::Ellipse(center, radius, radius), as<ID2D1Brush>(ring_brush_), 3.0f);
+            target->DrawEllipse(D2D1::Ellipse(center, radius, radius), ring_brush_.Get(), 3.0f);
         }
         if ((now / kIndicatorBlinkIntervalMs) % 2 == 0) {
-            target->FillEllipse(D2D1::Ellipse(center, 3.0f, 3.0f), as<ID2D1Brush>(dot_brush_));
+            target->FillEllipse(D2D1::Ellipse(center, 3.0f, 3.0f), dot_brush_.Get());
         }
     }
-    target->EndDraw();
+    const HRESULT hr = target->EndDraw();
+    if (FAILED(hr)) {
+        if (!paint_error_logged_) log::warn("overlay: drawing failed with HRESULT " + std::to_string(hr));
+        if (!paint_error_logged_) InvalidateRect(hwnd_, nullptr, FALSE);
+        discard_target();
+    }
+    paint_error_logged_ = FAILED(hr);
 }
 
 void OverlayWindow::set_commands(std::vector<overlay::Command> commands) {
@@ -268,6 +250,8 @@ void OverlayWindow::set_commands(std::vector<overlay::Command> commands) {
 
 void OverlayWindow::clear() {
     commands_.clear();
+    manual_indicator_ = false;
+    listening_ = false;
     indicator_enabled_ = false;
     caption_.clear();
     caption_started_ = 0;
@@ -282,6 +266,18 @@ void OverlayWindow::clear() {
 }
 
 void OverlayWindow::set_indicator(bool enabled) {
+    manual_indicator_ = enabled;
+    update_indicator_visibility();
+}
+
+void OverlayWindow::set_listening(bool listening) {
+    listening_ = listening;
+    update_indicator_visibility();
+}
+
+void OverlayWindow::update_indicator_visibility() {
+    const bool enabled = manual_indicator_ || listening_;
+    if (indicator_enabled_ == enabled) return;
     indicator_enabled_ = enabled;
     log::info(std::string("overlay: indicator ") + (enabled ? "enabled" : "disabled"));
     if (hwnd_) {
@@ -340,15 +336,23 @@ void OverlayWindow::set_palette(std::string ring, std::string dot, std::string c
     ring_color_ = std::move(ring);
     dot_color_ = std::move(dot);
     caption_color_ = std::move(caption);
-    if (!hwnd_ || !render_target_) return;
-    if (brush_) as<ID2D1SolidColorBrush>(brush_)->Release();
-    if (ring_brush_) as<ID2D1SolidColorBrush>(ring_brush_)->Release();
-    if (dot_brush_) as<ID2D1SolidColorBrush>(dot_brush_)->Release();
-    if (text_brush_) as<ID2D1SolidColorBrush>(text_brush_)->Release();
-    as<ID2D1HwndRenderTarget>(render_target_)->Release();
-    brush_ = ring_brush_ = dot_brush_ = text_brush_ = render_target_ = nullptr;
-    resize();
+    if (!hwnd_) return;
+    discard_target();
     InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void OverlayWindow::discard_target() {
+    brush_.Reset();
+    ring_brush_.Reset();
+    dot_brush_.Reset();
+    text_brush_.Reset();
+    render_target_.Reset();
+}
+
+void OverlayWindow::invalidate_indicator() {
+    const LONG width = caption_.empty() ? 18 : 28 + static_cast<LONG>(caption_.size()) * 8;
+    const RECT area{indicator_.x - 18, indicator_.y - 18, indicator_.x + width, indicator_.y + 18};
+    InvalidateRect(hwnd_, &area, FALSE);
 }
 
 void OverlayWindow::update_indicator() {
@@ -358,18 +362,29 @@ void OverlayWindow::update_indicator() {
         log::warn("overlay: GetCursorPos failed");
         return;
     }
-    RECT work{};
     HMONITOR monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
     MONITORINFO info{sizeof(info)};
-    if (GetMonitorInfoW(monitor, &info)) work = info.rcWork;
-    indicator_target_.x = cursor.x - work.left + kIndicatorOffsetPixels;
-    indicator_target_.y = cursor.y - work.top + kIndicatorOffsetPixels;
-    if (!indicator_positioned_) {
+    if (!GetMonitorInfoW(monitor, &info)) return;
+    const RECT& work = info.rcWork;
+    RECT previous{};
+    GetWindowRect(hwnd_, &previous);
+    const bool moved = !EqualRect(&previous, &work);
+    const auto offset = [](LONG pos, LONG span) {
+        const LONG delta = pos + kIndicatorOffsetPixels + 18 < span ? kIndicatorOffsetPixels : -kIndicatorOffsetPixels;
+        return std::clamp(pos + delta, 18L, std::max(18L, span - 18));
+    };
+    indicator_target_.x = offset(cursor.x - work.left, work.right - work.left);
+    indicator_target_.y = offset(cursor.y - work.top, work.bottom - work.top);
+    if (moved || !indicator_positioned_ || !IsWindowVisible(hwnd_)) {
         indicator_ = indicator_target_;
         indicator_positioned_ = true;
     }
-    SetWindowPos(hwnd_, HWND_TOPMOST, work.left, work.top, work.right - work.left, work.bottom - work.top,
-                 SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    const HWND foreground = GetForegroundWindow();
+    if (moved || !IsWindowVisible(hwnd_) || foreground != foreground_) {
+        SetWindowPos(hwnd_, HWND_TOPMOST, work.left, work.top, work.right - work.left, work.bottom - work.top,
+                     SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        foreground_ = foreground;
+    }
 }
 
 void OverlayWindow::smooth_indicator() {
@@ -387,14 +402,9 @@ void OverlayWindow::smooth_indicator() {
 void OverlayWindow::destroy() {
     if (hwnd_ && animation_timer_running_) KillTimer(hwnd_, kAnimationTimer);
     animation_timer_running_ = false;
-    if (brush_) as<ID2D1SolidColorBrush>(brush_)->Release();
-    if (ring_brush_) as<ID2D1SolidColorBrush>(ring_brush_)->Release();
-    if (dot_brush_) as<ID2D1SolidColorBrush>(dot_brush_)->Release();
-    if (text_brush_) as<ID2D1SolidColorBrush>(text_brush_)->Release();
-    if (render_target_) as<ID2D1HwndRenderTarget>(render_target_)->Release();
-    if (factory_) as<ID2D1Factory>(factory_)->Release();
-    if (text_format_) as<IDWriteTextFormat>(text_format_)->Release();
-    brush_ = ring_brush_ = dot_brush_ = text_brush_ = render_target_ = factory_ = text_format_ = nullptr;
+    discard_target();
+    factory_.Reset();
+    text_format_.Reset();
     if (hwnd_) {
         DestroyWindow(hwnd_);
         hwnd_ = nullptr;
@@ -415,26 +425,36 @@ LRESULT OverlayWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     switch (message) {
         case WM_PAINT: {
             PAINTSTRUCT paint_struct{};
-            BeginPaint(hwnd_, &paint_struct);
-            paint();
+            HDC dc = BeginPaint(hwnd_, &paint_struct);
+            if (dc) paint(dc, paint_struct.rcPaint);
             EndPaint(hwnd_, &paint_struct);
             return 0;
         }
         case WM_ERASEBKGND: return 1;
-        case WM_SIZE: resize(); return 0;
+        case WM_SIZE: InvalidateRect(hwnd_, nullptr, FALSE); return 0;
         case WM_TIMER:
             if (wparam == kAnimationTimer) {
                 const ULONGLONG now = GetTickCount64();
                 const bool caption_animating = !caption_.empty() && now < caption_collapse_until_;
                 if (indicator_enabled_ || caption_animating) {
+                    invalidate_indicator();
                     update_indicator();
                     smooth_indicator();
+                    invalidate_indicator();
                 }
-                if (!caption_animating && !indicator_enabled_) {
+                if (!caption_animating && !caption_.empty()) {
+                    invalidate_indicator();
                     caption_.clear();
-                    if (commands_.empty()) ShowWindow(hwnd_, SW_HIDE);
+                    if (commands_.empty() && !indicator_enabled_) ShowWindow(hwnd_, SW_HIDE);
                 }
-                InvalidateRect(hwnd_, nullptr, FALSE);
+                for (const auto& command : commands_) {
+                    if (const auto* pulse = std::get_if<overlay::Pulse>(&command)) {
+                        const LONG extent = static_cast<LONG>(std::ceil(pulse->radius * 2)) + 4;
+                        const LONG x = static_cast<LONG>(pulse->x), y = static_cast<LONG>(pulse->y);
+                        const RECT area{x - extent, y - extent, x + extent, y + extent};
+                        InvalidateRect(hwnd_, &area, FALSE);
+                    }
+                }
                 update_animation_timer();
             }
             return 0;

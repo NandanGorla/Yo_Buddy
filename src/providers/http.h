@@ -14,6 +14,7 @@ struct HttpRequest {
     std::string url;
     std::vector<std::pair<std::string, std::string>> headers;
     std::string body;
+    bool public_asset = false;  // only credential-free HTTPS GETs may follow HTTPS redirects
     int connect_timeout_ms = 15'000;
     // Longest silence allowed between two pieces of the response. Generous on purpose: a local
     // model can take a long time to load before the first token arrives (PROJECT.md feature 2).

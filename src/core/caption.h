@@ -8,7 +8,7 @@ namespace buddy::caption {
 
 // Overlay captions are short: they share the overlay.debug caption limit.
 inline constexpr std::size_t kMaxOverlayBytes = 512;
-// Spoken text is cut here, matching SapiVoice::kMaxSpokenBytes.
+// Maximum UTF-8 input for the local narrator.
 inline constexpr std::size_t kMaxSpeechBytes = 2'000;
 
 // Markdown-ish reply text with emphasis, links and fences stripped, whitespace collapsed.

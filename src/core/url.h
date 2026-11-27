@@ -12,6 +12,8 @@ struct BaseUrl {
     int port = 443;
     std::string path;   // "" or "/v1"; never ends in '/'
 
+    std::string origin() const;
+
     // "https://api.example.com/v1". The port is written only when it is not the scheme default.
     std::string to_string() const;
 };

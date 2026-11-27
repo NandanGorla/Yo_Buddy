@@ -11,7 +11,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
 
-add_compile_options(/W4 /permissive- /utf-8 /EHsc)
+add_compile_options(/W4 /permissive- /utf-8 /EHsc "$<$<CONFIG:Debug>:/Z7>")
 add_compile_definitions(UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
 
 find_package(nlohmann_json CONFIG REQUIRED)
@@ -32,6 +32,10 @@ add_library(buddy_core STATIC
   src/core/theme.cpp
   src/core/url.cpp
   src/core/wav.cpp
+  # M5a — element grounding + guidance loop (pure logic, no Windows headers)
+  src/core/element_grounding.cpp
+  src/core/guidance_step.cpp
+  src/core/guidance_loop.cpp
 )
 target_include_directories(buddy_core PUBLIC src)
 target_link_libraries(buddy_core PUBLIC nlohmann_json::nlohmann_json)
@@ -52,11 +56,16 @@ add_library(buddy_platform STATIC
   src/platform/capture_target.cpp
   src/platform/paths.cpp
   src/platform/screen_capture.cpp
-  src/platform/sapi_voice.cpp
+  src/platform/kokoro_voice.cpp
+  src/platform/kokoro_download.cpp
   src/platform/winhttp_transport.cpp
   src/platform/wasapi_recorder.cpp
+  # M5a grounding layers
+  src/platform/uia_grounder.cpp
+  src/platform/ocr_grounder.cpp
+  src/platform/element_annotator.cpp
 )
-target_link_libraries(buddy_platform PUBLIC buddy_providers d3d11 dxgi windowsapp windowscodecs PRIVATE winhttp advapi32 shell32 ole32 sapi winmm)
+target_link_libraries(buddy_platform PUBLIC buddy_providers d3d11 dxgi windowsapp windowscodecs PRIVATE winhttp advapi32 shell32 ole32 bcrypt winmm WIL::WIL uiautomationcore gdiplus)
 
 # --- app logic: the controller behind the UI bridge. No window code, so tests can drive it. ---
 add_library(buddy_app_logic STATIC
@@ -97,6 +106,8 @@ add_custom_command(TARGET buddy POST_BUILD
 file(GLOB_RECURSE BUDDY_ASSET_FILES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/ui/*" "${CMAKE_SOURCE_DIR}/themes/*")
 set_property(TARGET buddy APPEND PROPERTY LINK_DEPENDS ${BUDDY_ASSET_FILES})
 
+include(cmake/Kokoro.cmake)
+
 # --- tests ---
 option(BUDDY_BUILD_TESTS "Build the unit tests" ON)
 if(BUDDY_BUILD_TESTS)
@@ -105,6 +116,9 @@ if(BUDDY_BUILD_TESTS)
   enable_testing()
 
   add_executable(buddy_tests
+    src/app/overlay_window.cpp
+    src/app/win_util.cpp
+    tests/test_overlay_window.cpp
     tests/fake_transport.h
     tests/test_app_controller.cpp
     tests/test_caption.cpp
@@ -126,15 +140,20 @@ if(BUDDY_BUILD_TESTS)
     tests/test_winhttp_transport.cpp
     tests/test_transcription.cpp
     tests/test_push_to_talk.cpp
-    tests/test_sapi_voice.cpp
+    tests/test_kokoro_voice.cpp
     tests/test_voice_session.cpp
     tests/test_wav.cpp
+    # M5a tests
+    tests/test_guidance_step.cpp
+    tests/test_element_grounding.cpp
+    tests/test_guidance_loop.cpp
   )
   target_compile_definitions(buddy_tests PRIVATE BUDDY_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
   target_link_libraries(buddy_tests PRIVATE
     buddy_app_logic buddy_platform
-    Catch2::Catch2WithMain httplib::httplib ws2_32)
+    Catch2::Catch2WithMain httplib::httplib ws2_32 d2d1 dwrite dwmapi)
 
+  add_dependencies(buddy_tests buddy_kokoro_assets)
   include(Catch)
   catch_discover_tests(buddy_tests)
 

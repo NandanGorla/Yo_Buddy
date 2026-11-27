@@ -25,7 +25,7 @@
 #include "core/push_to_talk.h"
 #include "platform/credential_store.h"
 #include "platform/paths.h"
-#include "platform/sapi_voice.h"
+#include "platform/kokoro_voice.h"
 #include "platform/wasapi_recorder.h"
 #include "platform/win_text.h"
 #include "platform/winhttp_transport.h"
@@ -103,7 +103,11 @@ public:
         dispatcher_->attach(host_);
         registrar_.attach(host_);
         transport_ = std::make_unique<WinHttpTransport>(win::widen(std::string("Buddy/") + BUDDY_VERSION));
-        speech_ = std::make_unique<SapiVoice>(transport_.get());
+        speech_ = std::make_unique<kokoro::Narrator>(paths::exe_dir() / "kokoro", paths::data_dir() / "kokoro-v1", [this](std::string status) {
+            dispatcher_->post([this, status = std::move(status)] {
+                if (controller_) controller_->report_playback(status);
+            });
+        });
         credentials_ = std::make_unique<WinCredentialStore>(profile_.empty() ? L"Buddy/" : L"Buddy-" + profile_ + L"/");
 
         AppController::Deps deps;
@@ -136,7 +140,11 @@ public:
         };
         deps.open_main = [this](bool settings) { open_main(settings); };
         deps.speak = [this](std::string text) {
-            if (speech_) speech_->speak(std::move(text));
+            if (speech_ && controller_) {
+                const auto& s = controller_->settings();
+                speech_->configure(s.speech_voice, s.speech_rate);
+                speech_->speak(std::move(text));
+            }
         };
         deps.show_caption = [this](std::string text) {
             if (overlay_) overlay_->set_caption(win::widen(text));
@@ -276,13 +284,6 @@ private:
         if (main_) main_->apply_theme();
         if (transcriber_) transcriber_->configure({s.voice_base_url, s.voice_model});
         if (speech_) {
-            SapiVoice::Config speech;
-            speech.voice = s.speech_voice;
-            speech.rate = s.speech_rate;
-            speech.pitch = s.speech_pitch;
-            speech.neural_base_url = s.speech_base_url;
-            speech.neural_model = s.speech_model;
-            speech_->configure(std::move(speech));
             speech_->set_muted(s.muted);
         }
         update_tray_tip();
@@ -518,7 +519,7 @@ private:
             if (state == VoiceSession::State::Listening) code = "listening";
             else if (state == VoiceSession::State::Transcribing) code = "transcribing";
             else if (state == VoiceSession::State::Error) code = "error";
-            if (overlay_) overlay_->set_indicator(state == VoiceSession::State::Listening);
+            if (overlay_) overlay_->set_listening(state == VoiceSession::State::Listening);
             post_ui(protocol::voice_state(code, error));
         });
     }
@@ -558,7 +559,7 @@ private:
     std::unique_ptr<OverlayWindow> overlay_;
 
     // Voice. The session uses the recorder and the transcriber, so it is declared after them.
-    std::unique_ptr<SapiVoice> speech_;
+    std::unique_ptr<kokoro::Narrator> speech_;
     std::unique_ptr<WasapiRecorder> recorder_;
     std::unique_ptr<LocalTranscriber> transcriber_;
     std::unique_ptr<VoiceSession> voice_;

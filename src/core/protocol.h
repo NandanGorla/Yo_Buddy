@@ -28,7 +28,6 @@ inline constexpr std::size_t kMaxChatTextBytes = 200 * 1000;
 inline constexpr std::size_t kMaxIdLength = 64;
 inline constexpr std::size_t kMaxModelLength = 128;
 inline constexpr std::size_t kMaxBaseUrlLength = 2048;
-inline constexpr std::size_t kMaxSpeechVoiceLength = 512;   // name of an installed Windows voice
 inline constexpr std::size_t kMaxApiKeyLength = 512;
 inline constexpr std::size_t kMaxLogLength = 2000;
 inline constexpr std::size_t kMaxHotkeyLength = 64;
@@ -38,9 +37,10 @@ inline constexpr std::size_t kMaxCaptureExclusionLength = 128;
 // ---- UI -> host -------------------------------------------------------------------------------
 
 struct AppReady {};                                  // "app.ready"            {}
-struct ChatSend {                                    // "chat.send"            {request_id, text}
+struct ChatSend {                                    // "chat.send" {request_id, text, optional capture_id}
     std::string request_id;
     std::string text;
+    std::string capture_id;
 };
 struct ChatCancel { std::string request_id; };       // "chat.cancel"          {request_id}
 struct ChatClear {};                                 // "chat.clear"           {}
@@ -60,18 +60,16 @@ struct SetVoice {                                    // "settings.set_voice"   {
     std::string base_url;                            // the local speech-to-text server
     std::string model;
 };
-struct SetSpeech {                                   // "settings.set_speech"  {voice, base_url, model, rate, pitch}
-    std::string voice;                               // an installed Windows voice; empty: the system default
-    std::string base_url;                            // optional local neural speech server; empty: not used
-    std::string model;                               // its model; empty when base_url is
-    int rate = 0;                                    // -10..10
-    int pitch = 0;                                   // -10..10
+struct SetSpeech {
+    std::string voice;  // Kokoro catalog ID
+    int rate = 0;
 };
-struct SetApiKey {                                   // "settings.set_api_key" {provider, key}
+struct SetApiKey {                                   // "settings.set_api_key" {provider, base_url, key}
     std::string provider;
+    std::string base_url;
     std::string key;
 };
-struct ClearApiKey { std::string provider; };        // "settings.clear_api_key" {provider}
+struct ClearApiKey { std::string provider; std::string base_url; };
 struct UiLog {                                       // "ui.log"               {level, message}
     std::string level;                               // "info" | "warn" | "error"
     std::string message;
@@ -105,12 +103,19 @@ struct CaptureResolve {                               // "capture.resolve"     {
     std::string capture_id;
     std::string action;                              // "approve" | "discard"
 };
+struct GuidanceStart {                               // "guidance.start"      {goal, target_hwnd}
+    std::string goal;
+    std::uintptr_t target_hwnd = 0;                  // HWND as an integer; 0 = foreground window
+};
+struct GuidanceNext {};                              // "guidance.next"       {}
+struct GuidanceStop {};                              // "guidance.stop"       {}
 
 using UiMessage = std::variant<AppReady, ChatSend, ChatCancel, ChatClear, VoiceCancel, SetTheme, SetOverlayPalette, SetProvider,
                                SetVoice,
                                SetSpeech,
                                SetApiKey, ClearApiKey, UiLog, SetHotkey, SetPanel, WindowHide, OpenMain,
-                               LocalTestModel, SetCapturePolicy, OverlayDebug, CaptureRequest, CaptureResolve>;
+                               LocalTestModel, SetCapturePolicy, OverlayDebug, CaptureRequest, CaptureResolve,
+                               GuidanceStart, GuidanceNext, GuidanceStop>;
 
 struct ParseResult {
     std::optional<UiMessage> message;
@@ -163,5 +168,16 @@ std::string capture_cleared(std::string_view capture_id); // "capture.cleared"
 std::string capture_used(std::string_view capture_id); // "capture.used"
 // state: idle | listening | listening_toggle | transcribing | error
 std::string voice_state(std::string_view state, std::string_view error); // "voice.state"
+std::string speech_playback(std::string_view status);
+
+// Guidance messages (M5a)
+// "guidance.step"  — the host pushes each step to the UI
+std::string guidance_step(int step_number, int element_id,
+                          std::string_view instruction, std::string_view highlight,
+                          std::string_view expect, std::string_view why,
+                          int element_x, int element_y, int element_w, int element_h);
+std::string guidance_done(std::string_view reason);                // "guidance.done"
+std::string guidance_error(std::string_view code,
+                           std::string_view detail);               // "guidance.error"
 
 }  // namespace buddy::protocol

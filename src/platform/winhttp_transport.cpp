@@ -155,10 +155,16 @@ HttpResponse WinHttpTransport::send(const HttpRequest& request, const HttpHandle
         return failure_from_last_error(error, step);
     };
 
-    // Never follow redirects: the API endpoints do not use them, and following one could hand
-    // the Authorization header to a different host.
     DWORD redirect_policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
-    WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &redirect_policy, sizeof(redirect_policy));
+    if (request.public_asset) {
+        if (!secure || method != L"GET" || !request.headers.empty() || !request.body.empty()) {
+            shared.close();
+            return failure(HttpOutcome::InvalidRequest, "asset downloads require an anonymous HTTPS GET");
+        }
+        redirect_policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+    }
+    if (!WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &redirect_policy, sizeof(redirect_policy)))
+        return fail_step("WinHttpSetOption");
     // No cookie jar and no automatic Windows authentication for API calls.
     DWORD disable = WINHTTP_DISABLE_COOKIES;
     WinHttpSetOption(req, WINHTTP_OPTION_DISABLE_FEATURE, &disable, sizeof(disable));

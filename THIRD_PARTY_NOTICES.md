@@ -15,11 +15,25 @@ and SPDX files, and the npm tarballs) on 2026-11-15, not from memory.
 | DOMPurify | 3.4.18 | Apache-2.0 (chosen from "MPL-2.0 OR Apache-2.0") | HTML sanitiser, vendored in `ui/vendor/dompurify-3.4.18/` | Yes |
 | Catch2 | 3.16.1 | BSL-1.0 | Unit-test framework | No (tests only) |
 | cpp-httplib | 0.66.0 | MIT | HTTP server for tests and the mock server | No (tests only) |
-
-All of these licenses are permissive and compatible with distributing Buddy under MIT. None is
-copyleft in the form Buddy uses it. The points that need care are below.
+| Kokoro-82M v1.0 | INT8 sherpa conversion | Apache-2.0 | Local model, bundled Heart and optional English style tensors | Yes |
+| sherpa-onnx | v1.12.20 | Apache-2.0 | Native narration helper uses its C API | Yes |
+| ONNX Runtime | 1.17 series, upstream Windows CPU DLL | MIT and accompanying notices | Inference | Yes |
+| eSpeak NG | Sherpa-pinned fork | GPL-3.0-or-later and accompanying data licenses | English phonemization and bundled language data | Yes |
 
 ## Things that need special treatment
+
+**Bundled narrator.** The `kokoro/licenses/` folder accompanies the native helper, libraries
+and phonemizer data. The single-voice variant changes the model's speaker-count metadata
+and ships Heart as one style tensor. The graph and learned weights are the upstream INT8
+conversion. Additional voices come from revision `468588286ebb2dd77c25b9771e5d165896538cce`.
+[Model conversion and assets](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models) ·
+[Voice tensors](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/tree/468588286ebb2dd77c25b9771e5d165896538cce/voices)
+
+The corresponding sherpa-onnx source includes the build recipes and the exact eSpeak fork.
+Keep the source and license materials for the linked GPL components available alongside
+any public binary distribution. [Sherpa v1.12.20 source](https://github.com/k2-fsa/sherpa-onnx/tree/v1.12.20) ·
+[eSpeak NG source used by Sherpa](https://github.com/csukuangfj/espeak-ng/tree/f6fed6c58b5e0998b8e68c6610125e2d07d595a7) ·
+[Microsoft ONNX Runtime notices](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime.Managed/1.17.1)
 
 **WebView2 SDK (BSD-3-Clause).**
 - The SDK's static loader is linked into `buddy.exe`, so every binary release must reproduce the

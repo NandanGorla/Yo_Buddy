@@ -38,6 +38,9 @@ TEST_CASE("protocol: every UI message type parses", "[protocol]") {
     const auto send = expect<ChatSend>(envelope("chat.send", {{"request_id", "r_1"}, {"text", "hello"}}));
     CHECK(send.request_id == "r_1");
     CHECK(send.text == "hello");
+    CHECK(send.capture_id.empty());
+    CHECK(expect<ChatSend>(envelope("chat.send", {{"request_id", "r2"}, {"text", "Explain"}, {"capture_id", "cap_1"}})).capture_id == "cap_1");
+    CHECK(error_of(envelope("chat.send", {{"request_id", "r2"}, {"text", "Explain"}, {"capture_id", ""}})) == "invalid_payload");
 
     CHECK(expect<ChatCancel>(envelope("chat.cancel", {{"request_id", "r_1"}})).request_id == "r_1");
     CHECK(expect<SetTheme>(envelope("settings.set_theme", {{"theme", "dark"}})).theme == "dark");
@@ -49,9 +52,9 @@ TEST_CASE("protocol: every UI message type parses", "[protocol]") {
     CHECK(provider.base_url == "https://api.anthropic.com/v1");
     CHECK(provider.model == "claude-opus-5-5");
 
-    const auto key = expect<SetApiKey>(envelope("settings.set_api_key", {{"provider", "openai"}, {"key", "sk-abc_123"}}));
+    const auto key = expect<SetApiKey>(envelope("settings.set_api_key", {{"provider", "openai"}, {"base_url", "https://api.openai.com/v1"}, {"key", "sk-abc_123"}}));
     CHECK(key.key == "sk-abc_123");
-    CHECK(expect<ClearApiKey>(envelope("settings.clear_api_key", {{"provider", "openai"}})).provider == "openai");
+    CHECK(expect<ClearApiKey>(envelope("settings.clear_api_key", {{"provider", "openai"}, {"base_url", "https://api.openai.com/v1"}})).provider == "openai");
 
     const auto log = expect<UiLog>(envelope("ui.log", {{"level", "warn"}, {"message", "something"}}));
     CHECK(log.level == "warn");
@@ -129,9 +132,9 @@ TEST_CASE("protocol: size limits are enforced", "[protocol]") {
 TEST_CASE("protocol: an API key cannot carry spaces, control bytes or line breaks", "[protocol]") {
     for (const std::string bad : {std::string(""), std::string("has space"), std::string("line\r\nbreak"),
                                   std::string("tab\there"), std::string("caf\xC3\xA9"), std::string(513, 'k')}) {
-        CHECK(error_of(envelope("settings.set_api_key", {{"provider", "openai"}, {"key", bad}})) == "invalid_payload");
+        CHECK(error_of(envelope("settings.set_api_key", {{"provider", "openai"}, {"base_url", "https://api.openai.com/v1"}, {"key", bad}})) == "invalid_payload");
     }
-    expect<SetApiKey>(envelope("settings.set_api_key", {{"provider", "openai"}, {"key", std::string(512, 'k')}}));
+    expect<SetApiKey>(envelope("settings.set_api_key", {{"provider", "openai"}, {"base_url", "https://api.openai.com/v1"}, {"key", std::string(512, 'k')}}));
 }
 
 TEST_CASE("protocol: model names are restricted", "[protocol]") {
@@ -149,7 +152,7 @@ TEST_CASE("protocol: model names are restricted", "[protocol]") {
 
 TEST_CASE("protocol: error details never echo payload values", "[protocol]") {
     const ParseResult result =
-        parse_ui_message(envelope("settings.set_api_key", {{"provider", "openai"}, {"key", "secret key with space"}}));
+        parse_ui_message(envelope("settings.set_api_key", {{"provider", "openai"}, {"base_url", "https://api.openai.com/v1"}, {"key", "secret key with space"}}));
     REQUIRE_FALSE(result.ok());
     CHECK(result.error_detail.find("secret") == std::string::npos);
 }
@@ -266,22 +269,9 @@ TEST_CASE("protocol: voice messages parse", "[protocol][voice]") {
     CHECK(voice.base_url == "http://127.0.0.1:8000/v1");
     CHECK(voice.model == "whisper-1");
 
-    const auto speech = expect<SetSpeech>(envelope("settings.set_speech", {{"voice", "Microsoft Zira Desktop"},
-                                                                            {"base_url", "http://localhost:8880/v1"},
-                                                                            {"model", "kokoro"},
-                                                                            {"rate", -3},
-                                                                            {"pitch", 10}}));
-    CHECK(speech.voice == "Microsoft Zira Desktop");
-    CHECK(speech.base_url == "http://localhost:8880/v1");
-    CHECK(speech.model == "kokoro");
+    const auto speech = expect<SetSpeech>(envelope("settings.set_speech", {{"voice", "bf_emma"}, {"rate", -3}}));
+    CHECK(speech.voice == "bf_emma");
     CHECK(speech.rate == -3);
-    CHECK(speech.pitch == 10);
-
-    // The neural server is optional: an empty URL and model mean Windows voices only.
-    const auto windows_only = expect<SetSpeech>(envelope(
-        "settings.set_speech", {{"voice", ""}, {"base_url", ""}, {"model", ""}, {"rate", 0}, {"pitch", 0}}));
-    CHECK(windows_only.base_url.empty());
-    CHECK(windows_only.model.empty());
 }
 
 TEST_CASE("protocol: voice messages are validated", "[protocol][voice]") {
@@ -296,19 +286,17 @@ TEST_CASE("protocol: voice messages are validated", "[protocol][voice]") {
     CHECK(error_of(envelope("settings.set_voice", {{"base_url", "http://127.0.0.1:8000/v1"}})) == "invalid_payload");
 
     const auto speech = [](const json& changes) {
-        json payload = {{"voice", ""}, {"base_url", ""}, {"model", ""}, {"rate", 0}, {"pitch", 0}};
+        json payload = {{"voice", "af_heart"}, {"rate", 0}};
         payload.update(changes);
         return envelope("settings.set_speech", payload);
     };
     expect<SetSpeech>(speech(json::object()));
     CHECK(error_of(speech({{"rate", 11}})) == "invalid_payload");
     CHECK(error_of(speech({{"rate", -11}})) == "invalid_payload");
-    CHECK(error_of(speech({{"pitch", 11}})) == "invalid_payload");
     CHECK(error_of(speech({{"rate", 1.5}})) == "invalid_payload");
-    CHECK(error_of(speech({{"pitch", "high"}})) == "invalid_payload");
-    CHECK(error_of(speech({{"model", "bad model"}})) == "invalid_payload");
-    CHECK(error_of(speech({{"voice", std::string(kMaxSpeechVoiceLength + 1, 'v')}})) == "invalid_payload");
-    CHECK(error_of(speech({{"base_url", std::string(kMaxBaseUrlLength + 1, 'u')}})) == "invalid_payload");
+    CHECK(error_of(speech({{"voice", "../af_bella"}})) == "invalid_payload");
+    CHECK(error_of(speech({{"voice", "af_missing"}})) == "invalid_payload");
+    CHECK(error_of(speech({{"base_url", "https://example.com"}})) == "invalid_payload");
 }
 
 TEST_CASE("protocol: voice.state is a well-formed envelope", "[protocol][voice]") {

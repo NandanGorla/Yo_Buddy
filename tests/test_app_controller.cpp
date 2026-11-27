@@ -2,7 +2,9 @@
 // messages the controller sends back to the UI are captured and checked. The model backend is
 // the scripted FakeTransport.
 #include <catch2/catch_test_macros.hpp>
+#include <wil/resource.h>
 
+#include <algorithm>
 #include <chrono>
 #include <deque>
 #include <filesystem>
@@ -18,6 +20,11 @@
 
 #include "app/app_controller.h"
 #include "fake_transport.h"
+#include "platform/kokoro_download.h"
+#include "platform/kokoro_voice.h"
+#include "platform/paths.h"
+#include "platform/winhttp_transport.h"
+#include "core/wav.h"
 
 using namespace buddy;
 using namespace buddy::test;
@@ -87,7 +94,7 @@ struct Harness {
         std::filesystem::remove_all(dir, ec);
     }
 
-    void make_controller() {
+    void make_controller(std::function<void(AppController::Deps&)> configure = {}) {
         controller.reset();
         AppController::Deps deps;
         deps.transport = &transport;
@@ -106,6 +113,7 @@ struct Harness {
         deps.speak = [this](std::string text) { spoken.push_back(std::move(text)); };
         deps.show_caption = [this](std::string text) { captions.push_back(std::move(text)); };
         deps.cancel_voice = [this] { ++voice_cancels; };
+        if (configure) configure(deps);
         controller = std::make_unique<AppController>(std::move(deps));
     }
 
@@ -230,7 +238,7 @@ TEST_CASE("controller: chatting without an API key is refused before any request
 
 TEST_CASE("controller: a chat streams started, deltas and done", "[controller]") {
     Harness h("stream");
-    h.credentials.entries["apikey/anthropic"] = "sk-ant-test";
+    h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "sk-ant-test";
     script_reply(h.transport, {"Hello", " ", "world"});
 
     h.ui("chat.send", {{"request_id", "r1"}, {"text", "say hello"}});
@@ -272,7 +280,7 @@ TEST_CASE("controller: a chat streams started, deltas and done", "[controller]")
 
 TEST_CASE("controller: the conversation history is sent on the next turn", "[controller]") {
     Harness h("history");
-    h.credentials.entries["apikey/anthropic"] = "k";
+    h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "k";
     script_reply(h.transport, {"first answer"});
     h.ui("chat.send", {{"request_id", "r1"}, {"text", "first question"}});
     REQUIRE(h.wait_for_reply());
@@ -300,7 +308,7 @@ TEST_CASE("controller: the conversation history is sent on the next turn", "[con
 
 TEST_CASE("controller: a failed request reports the error and is not kept in the history", "[controller]") {
     Harness h("failure");
-    h.credentials.entries["apikey/anthropic"] = "wrong";
+    h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "wrong";
     h.transport.status = 401;
     h.transport.content_type = "application/json";
     h.transport.chunks = {R"({"error":{"message":"invalid x-api-key"}})"};
@@ -325,7 +333,7 @@ TEST_CASE("controller: a failed request reports the error and is not kept in the
 
 TEST_CASE("controller: cancel stops a running reply", "[controller]") {
     Harness h("cancel");
-    h.credentials.entries["apikey/anthropic"] = "k";
+    h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "k";
     h.transport.chunks = {
         sse(R"({"type":"message_start","message":{"usage":{"input_tokens":1}}})") +
             sse(R"({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}})") +
@@ -359,7 +367,7 @@ TEST_CASE("controller: cancel stops a running reply", "[controller]") {
 
 TEST_CASE("controller: destroying the controller mid-reply does not hang or crash", "[controller]") {
     Harness h("teardown");
-    h.credentials.entries["apikey/anthropic"] = "k";
+    h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "k";
     h.transport.chunks = {
         sse(R"({"type":"message_start","message":{"usage":{"input_tokens":1}}})") +
             sse(R"({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}})") +
@@ -427,7 +435,7 @@ TEST_CASE("controller: a server on this PC needs no key", "[controller]") {
 
 TEST_CASE("controller: a provider without a model cannot chat", "[controller]") {
     Harness h("nomodel");
-    h.credentials.entries["apikey/openai"] = "k";
+    h.credentials.entries["apikey/openai/https://api.openai.com"] = "k";
     h.ui("settings.set_provider", {{"provider", "openai"}, {"base_url", "https://api.openai.com/v1"}, {"model", ""}});
     h.ui("chat.send", {{"request_id", "r1"}, {"text", "hi"}});
     REQUIRE(h.of_type("chat.error").size() == 1);
@@ -437,9 +445,9 @@ TEST_CASE("controller: a provider without a model cannot chat", "[controller]") 
 
 TEST_CASE("controller: an API key is stored in the credential store and never sent back", "[controller]") {
     Harness h("key");
-    h.ui("settings.set_api_key", {{"provider", "anthropic"}, {"key", "sk-ant-very-secret-123"}});
+    h.ui("settings.set_api_key", {{"provider", "anthropic"}, {"base_url", "https://api.anthropic.com/v1"}, {"key", "sk-ant-very-secret-123"}});
 
-    CHECK(h.credentials.entries.at("apikey/anthropic") == "sk-ant-very-secret-123");
+    CHECK(h.credentials.entries.at("apikey/anthropic/https://api.anthropic.com") == "sk-ant-very-secret-123");
     REQUIRE(h.of_type("app.state").size() == 1);
     CHECK(h.of_type("app.state")[0]["providers"][0]["has_key"] == true);
     CHECK(h.of_type("app.state")[0]["providers"][1]["has_key"] == false);
@@ -452,12 +460,118 @@ TEST_CASE("controller: an API key is stored in the credential store and never se
     CHECK_FALSE(saved.empty());
     CHECK(saved.find("very-secret") == std::string::npos);
 
-    h.ui("settings.clear_api_key", {{"provider", "anthropic"}});
-    CHECK(h.credentials.entries.count("apikey/anthropic") == 0);
+    h.ui("settings.clear_api_key", {{"provider", "anthropic"}, {"base_url", "https://api.anthropic.com/v1"}});
+    CHECK(h.credentials.entries.count("apikey/anthropic/https://api.anthropic.com") == 0);
     CHECK(h.of_type("app.state").back()["providers"][0]["has_key"] == false);
 
-    h.ui("settings.set_api_key", {{"provider", "made-up"}, {"key", "k"}});
+    h.ui("settings.set_api_key", {{"provider", "made-up"}, {"base_url", "https://api.anthropic.com/v1"}, {"key", "k"}});
     CHECK(h.of_type("host.error").back()["code"] == "unknown_provider");
+}
+
+TEST_CASE("controller: credentials follow the saved origin across edits and restarts", "[controller]") {
+    Harness h("key-origins");
+    h.credentials.entries["apikey/openai"] = "legacy-key";
+    auto select_endpoint = [&](const std::string& base_url) {
+        h.ui("settings.set_provider", {{"provider", "openai"}, {"base_url", base_url}, {"model", "m"}});
+    };
+    const std::string original = "https://api.openai.com/v1";
+    select_endpoint(original);
+    REQUIRE_FALSE(h.of_type("app.state").back()["providers"][1]["has_key"].get<bool>());
+    h.ui("chat.send", {{"request_id", "legacy"}, {"text", "hello"}});
+    CHECK(h.transport.calls == 0);
+    h.ui("settings.set_api_key", {{"provider", "openai"}, {"base_url", original}, {"key", "origin-key"}});
+
+    select_endpoint("https://api.openai.com:8443/v1");
+    CHECK_FALSE(h.of_type("app.state").back()["providers"][1]["has_key"].get<bool>());
+    h.ui("settings.set_api_key", {{"provider", "openai"}, {"base_url", original}, {"key", "stale-form-key"}});
+    CHECK(h.of_type("host.error").back()["code"] == "endpoint_changed");
+    h.ui("chat.send", {{"request_id", "other_port"}, {"text", "hello"}});
+    CHECK(h.transport.calls == 0);
+
+    select_endpoint("http://127.0.0.1:8765/v1");
+    script_openai_reply(h.transport, {"hello"});
+    h.sent.clear();
+    h.ui("chat.send", {{"request_id", "other_host"}, {"text", "hello"}});
+    REQUIRE(h.wait_for_reply());
+    REQUIRE(h.has("chat.done"));
+    for (const auto& [name, value] : h.transport.last_request.headers) CHECK(name != "Authorization");
+
+    select_endpoint("https://API.OPENAI.COM:443/another-path");
+    h.make_controller();
+    h.sent.clear();
+    h.ui("chat.send", {{"request_id", "back"}, {"text", "hello"}});
+    REQUIRE(h.wait_for_reply());
+    REQUIRE(h.has("chat.done"));
+    const auto& headers = h.transport.last_request.headers;
+    CHECK(std::find(headers.begin(), headers.end(), std::pair<std::string, std::string>{
+        "Authorization", "Bearer origin-key"}) != headers.end());
+}
+
+TEST_CASE("controller: reviewed pixels belong to one typed draft", "[controller][capture]") {
+    auto window = CreateWindowExW(0, L"STATIC", L"Buddy capture fixture", WS_POPUP, 0, 0, 16, 16,
+                                  nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    REQUIRE(window != nullptr);
+    const auto cleanup = wil::scope_exit([&] { DestroyWindow(window); });
+    const auto ui_thread = std::this_thread::get_id();
+    std::atomic<bool> captured_off_ui = false;
+    bool completion_delivered = false;
+    Harness h("draft-attachment");
+    h.make_controller([&](AppController::Deps& deps) {
+        deps.run_on_ui = [&, post = deps.run_on_ui](std::function<void()> task) {
+            post([&, task = std::move(task)] {
+                task();
+                completion_delivered = true;
+            });
+        };
+        deps.capture_foreground_window = [window](ViewId) { return window; };
+        deps.capture_frame = [&](const capture::TargetResult&, int, std::stop_token) {
+            captured_off_ui = std::this_thread::get_id() != ui_thread;
+            return capture::FrameResult{capture::Frame{1, 1, 4, {0, 64, 128, 255}}, {}};
+        };
+    });
+    h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "test";
+    script_reply(h.transport, {"reply"});
+    h.ui("capture.request", {{"target", "window"}, {"preview", true}}, ViewId::Panel);
+
+    SECTION("a changed destination invalidates even a preview still being encoded") {
+        h.ui("settings.set_provider", {{"provider", "anthropic"}, {"base_url", "https://other.example/v1"}, {"model", "m"}});
+        REQUIRE(h.pump_until([&] { return completion_delivered; }));
+        REQUIRE_FALSE(h.has("capture.preview"));
+        h.ui("capture.request", {{"target", "window"}, {"preview", true}}, ViewId::Panel);
+        REQUIRE(h.pump_until([&] { return h.has("capture.preview"); }));
+        const auto previews = h.of_type("capture.preview");
+        REQUIRE(previews.size() == 1);
+        CHECK(previews[0]["destination"].get<std::string>().find("other.example") != std::string::npos);
+    }
+
+    SECTION("a voice turn and the other composer cannot use the draft attachment") {
+        REQUIRE(h.pump_until([&] { return h.has("capture.preview"); }));
+        CHECK(captured_off_ui.load());
+        const json preview = h.of_type("capture.preview").back();
+        const json id = preview["capture_id"];
+        const json draft{{"request_id", "draft"}, {"text", "Explain this"}, {"capture_id", id}};
+        h.ui("chat.send", draft, ViewId::Panel);
+        CHECK(h.of_type("chat.error").back()["code"] == "capture_stale");
+        h.ui("capture.resolve", {{"capture_id", id}, {"action", "approve"}}, ViewId::Panel);
+        h.ui("chat.send", draft, ViewId::Main);
+        CHECK(h.of_type("chat.error").back()["code"] == "capture_stale");
+        CHECK(h.transport.calls == 0);
+
+        h.sent.clear();
+        h.controller->submit_voice_text("An unrelated question");
+        REQUIRE(h.wait_for_reply());
+        REQUIRE(h.has("chat.done"));
+        CHECK(h.last_request_body()["messages"].back()["content"].is_string());
+        CHECK_FALSE(h.has("capture.used"));
+        h.sent.clear();
+        h.ui("chat.send", draft, ViewId::Panel);
+        REQUIRE(h.wait_for_reply());
+        REQUIRE(h.has("chat.done"));
+        CHECK(h.last_request_body()["messages"].back()["content"][1]["source"]["data"] == preview["base64"]);
+        h.ui("chat.send", draft, ViewId::Panel);
+        CHECK(h.of_type("chat.error").back()["code"] == "capture_stale");
+        CHECK(h.transport.calls == 2);
+    }
 }
 
 TEST_CASE("controller: UI log lines are accepted quietly", "[controller]") {
@@ -470,7 +584,7 @@ TEST_CASE("controller: UI log lines are accepted quietly", "[controller]") {
 
 TEST_CASE("controller: a window that loads gets the state and then the conversation", "[controller][shell]") {
     Harness h("history-sync");
-    h.credentials.entries["apikey/anthropic"] = "k";
+    h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "k";
     script_reply(h.transport, {"the answer"});
     h.ui("chat.send", {{"request_id", "r1"}, {"text", "the question"}});
     REQUIRE(h.wait_for_reply());
@@ -489,7 +603,7 @@ TEST_CASE("controller: a window that loads gets the state and then the conversat
 
 TEST_CASE("controller: history sent mid-reply carries the partial text", "[controller][shell]") {
     Harness h("history-partial");
-    h.credentials.entries["apikey/anthropic"] = "k";
+    h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "k";
     h.transport.chunks = {
         sse(R"({"type":"message_start","message":{"usage":{"input_tokens":1}}})") +
             sse(R"({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}})") +
@@ -632,8 +746,9 @@ TEST_CASE("controller: the state carries the voice and speech settings", "[contr
     h.ui("app.ready");
     const json state = h.of_type("app.state").back();
     CHECK(state["voice"] == json{{"base_url", "http://127.0.0.1:8000/v1"}, {"model", "whisper-1"}});
-    // No neural speech server by default: replies are read by a Windows voice, on this PC.
-    CHECK(state["speech"] == json{{"voice", ""}, {"base_url", ""}, {"model", ""}, {"rate", 0}, {"pitch", 0}});
+    CHECK(state["speech"]["voice"] == "af_heart");
+    CHECK(state["speech"]["rate"] == 0);
+    CHECK(state["speech"]["voices"].size() == 28);
 }
 
 TEST_CASE("controller: the transcription server must be on this PC", "[controller][voice]") {
@@ -657,52 +772,57 @@ TEST_CASE("controller: the transcription server must be on this PC", "[controlle
     CHECK(h.controller->settings().voice_model == "small.en");
 }
 
-TEST_CASE("controller: speech settings, with an optional neural server on this PC", "[controller][voice]") {
+TEST_CASE("Settings downloads a real Kokoro voice and reuses it offline after restart", "[.kokoro-network]") {
+    WinHttpTransport network(L"Buddy voice acceptance");
+    Harness h("kokoro-live");
+    h.make_controller([&](auto& deps){ deps.transport = &network; });
+    h.ui("settings.set_speech", {{"voice", "af_bella"}, {"rate", 0}});
+    CHECK(h.of_type("app.state").back()["speech"]["downloading"] == "af_bella");
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(75);
+    while (h.controller->settings().speech_voice != "af_bella" && !h.has("host.error") &&
+           std::chrono::steady_clock::now() < deadline) {
+        h.pump();
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    INFO((h.has("host.error") ? h.of_type("host.error").back().dump() : "no error"));
+    REQUIRE(h.controller->settings().speech_voice == "af_bella");
+    h.make_controller();  // Offline fake transport after restart.
+    h.ui("settings.set_speech", {{"voice", "af_bella"}, {"rate", 1}});
+    REQUIRE(h.transport.calls == 0);
+    REQUIRE(h.controller->settings().speech_rate == 1);
+    const auto& voice = *kokoro::find("af_bella");
+    const auto bundle = paths::exe_dir() / "kokoro";
+    const auto audio = kokoro::synthesize(bundle, kokoro::pack_path(voice, bundle, h.dir / "kokoro-v1"),
+                                          voice, 1, "Watch the arrow.", {});
+    REQUIRE(wav::duration_ms(audio).value_or(0) > 200);
+}
+
+TEST_CASE("controller: the last playback report is available to a newly opened view", "[controller][voice]") {
+    Harness h("last-playback");
+    h.controller->report_playback("Kokoro (af_heart).");
+    REQUIRE(h.of_type("speech.playback").back()["status"] == "Kokoro (af_heart).");
+    h.sent.clear();
+    h.ui("app.ready", json::object(), ViewId::Panel);
+    REQUIRE(h.of_type("speech.playback").back()["status"] == "Kokoro (af_heart).");
+}
+
+TEST_CASE("controller: Kokoro saves installed voices and preserves the selection on a failed download", "[controller][voice]") {
     Harness h("speech-settings");
-    const auto speech = [](const json& changes) {
-        json payload = {{"voice", ""}, {"base_url", ""}, {"model", ""}, {"rate", 0}, {"pitch", 0}};
-        payload.update(changes);
-        return payload;
-    };
-
-    SECTION("Windows voices only") {
-        h.ui("settings.set_speech", speech({{"voice", "  Microsoft Zira Desktop "}, {"rate", 2}, {"pitch", -1}}));
-        CHECK_FALSE(h.has("host.error"));
-        const auto& s = h.controller->settings();
-        CHECK(s.speech_voice == "Microsoft Zira Desktop");
-        CHECK(s.speech_base_url.empty());
-        CHECK(s.speech_rate == 2);
-        CHECK(s.speech_pitch == -1);
-    }
-    SECTION("a neural server on this PC") {
-        h.ui("settings.set_speech", speech({{"base_url", "http://127.0.0.1:8880/v1"}, {"model", "kokoro"}}));
-        CHECK_FALSE(h.has("host.error"));
-        h.make_controller();
-        CHECK(h.controller->settings().speech_base_url == "http://127.0.0.1:8880/v1");
-        CHECK(h.controller->settings().speech_model == "kokoro");
-
-        // And switching it off again.
-        h.ui("settings.set_speech", speech(json::object()));
-        CHECK(h.controller->settings().speech_base_url.empty());
-    }
-    SECTION("a remote server is refused") {
-        h.ui("settings.set_speech", speech({{"base_url", "https://example.com/v1"}, {"model", "tts-1"}, {"rate", 5}}));
-        REQUIRE(h.has("host.error"));
-        CHECK(h.of_type("host.error").back()["code"] == "invalid_speech_endpoint");
-        CHECK(h.controller->settings().speech_base_url.empty());
-        CHECK(h.controller->settings().speech_rate == 0);   // nothing from a refused message is kept
-    }
-    SECTION("a server without a model is refused") {
-        h.ui("settings.set_speech", speech({{"base_url", "http://127.0.0.1:8880/v1"}}));
-        REQUIRE(h.has("host.error"));
-        CHECK(h.of_type("host.error").back()["code"] == "invalid_speech_endpoint");
-        CHECK(h.controller->settings().speech_base_url.empty());
-    }
+    h.ui("settings.set_speech", {{"voice", "af_heart"}, {"rate", 2}});
+    CHECK(h.controller->settings().speech_rate == 2);
+    h.make_controller();
+    CHECK(h.controller->settings().speech_rate == 2);
+    h.transport.status = 503;
+    h.ui("settings.set_speech", {{"voice", "af_bella"}, {"rate", -3}});
+    REQUIRE(h.pump_until([&]{ return h.has("host.error"); }));
+    CHECK(h.of_type("app.state").back()["speech"]["downloading"] == "");
+    CHECK(h.controller->settings().speech_voice == "af_heart");
+    CHECK(h.controller->settings().speech_rate == 2);
 }
 
 TEST_CASE("controller: a spoken question is sent like a typed one", "[controller][voice]") {
     Harness h("voice-submit");
-    h.credentials.entries["apikey/anthropic"] = "sk-ant-test";
+    h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "sk-ant-test";
     script_reply(h.transport, {"Hi"});
 
     h.controller->submit_voice_text("  what is a mutex \n");
@@ -744,7 +864,7 @@ TEST_CASE("controller: a spoken question that cannot be sent says why", "[contro
     }
     SECTION("a reply is still running") {
         Harness h("voice-busy");
-        h.credentials.entries["apikey/anthropic"] = "k";
+        h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "k";
         h.transport.chunks = {
             sse(R"({"type":"message_start","message":{"usage":{"input_tokens":1}}})") +
                 sse(R"({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}})") +
@@ -768,7 +888,7 @@ TEST_CASE("controller: a spoken question that cannot be sent says why", "[contro
 
 TEST_CASE("controller: a finished reply is read aloud, unless muted", "[controller][voice]") {
     Harness h("speak");
-    h.credentials.entries["apikey/anthropic"] = "sk-ant-test";
+    h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "sk-ant-test";
 
     script_reply(h.transport, {"Hello", " ", "world"});
     h.ui("chat.send", {{"request_id", "r1"}, {"text", "say hello"}});
@@ -787,7 +907,7 @@ TEST_CASE("controller: a finished reply is read aloud, unless muted", "[controll
 
 TEST_CASE("controller: markdown replies are spoken as plain text", "[controller][voice]") {
     Harness h("speak-markdown");
-    h.credentials.entries["apikey/anthropic"] = "sk-ant-test";
+    h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "sk-ant-test";
     script_reply(h.transport, {"Click **File**, then New."});
     h.ui("chat.send", {{"request_id", "r1"}, {"text", "where"}});
     REQUIRE(h.wait_for_reply());
@@ -797,7 +917,7 @@ TEST_CASE("controller: markdown replies are spoken as plain text", "[controller]
 
 TEST_CASE("controller: a code reply is spoken but not captioned", "[controller][voice]") {
     Harness h("speak-code");
-    h.credentials.entries["apikey/anthropic"] = "sk-ant-test";
+    h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "sk-ant-test";
     script_reply(h.transport, {"Sure.\n```cpp\nint x = 1;\n```\n"});
     h.ui("chat.send", {{"request_id", "r1"}, {"text", "code"}});
     REQUIRE(h.wait_for_reply());
@@ -809,7 +929,7 @@ TEST_CASE("controller: captions-first hides short panel replies and offers expan
           "[controller][m4]") {
     SECTION("short plain text becomes a caption and hides the panel") {
         Harness h("captions-first-short");
-        h.credentials.entries["apikey/anthropic"] = "k";
+        h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "k";
         script_reply(h.transport, {"Click File, then New."});
         h.ui("chat.send", {{"request_id", "r1"}, {"text", "how do I start?"}}, ViewId::Panel);
         REQUIRE(h.wait_for_reply());
@@ -820,7 +940,7 @@ TEST_CASE("controller: captions-first hides short panel replies and offers expan
 
     SECTION("code stays in the panel and has an expand action") {
         Harness h("captions-first-code");
-        h.credentials.entries["apikey/anthropic"] = "k";
+        h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "k";
         script_reply(h.transport, {"```cpp\nint answer = 42;\n```"});
         h.ui("chat.send", {{"request_id", "r1"}, {"text", "show code"}}, ViewId::Panel);
         REQUIRE(h.wait_for_reply());
@@ -832,7 +952,7 @@ TEST_CASE("controller: captions-first hides short panel replies and offers expan
 
 TEST_CASE("controller: always-in-panel disables short reply captions and auto-hide", "[controller][m4]") {
     Harness h("always-panel");
-    h.credentials.entries["apikey/anthropic"] = "k";
+    h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "k";
     h.ui("settings.set_panel", {{"hide_on_click_away", true}, {"pinned", false}, {"captions_first", false}});
     script_reply(h.transport, {"A short answer."});
     h.ui("chat.send", {{"request_id", "r1"}, {"text", "question"}}, ViewId::Panel);
@@ -854,7 +974,7 @@ TEST_CASE("controller: overlay debug captions are read aloud unless muted", "[co
 
 TEST_CASE("controller: a failed reply is not read aloud", "[controller][voice]") {
     Harness h("speak-failure");
-    h.credentials.entries["apikey/anthropic"] = "wrong";
+    h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "wrong";
     h.transport.status = 401;
     h.transport.content_type = "application/json";
     h.transport.chunks = {R"({"error":{"message":"invalid x-api-key"}})"};

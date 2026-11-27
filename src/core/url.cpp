@@ -33,14 +33,15 @@ bool is_path_char(unsigned char c) {
 
 }  // namespace
 
-std::string BaseUrl::to_string() const {
+std::string BaseUrl::origin() const {
     std::string out = https ? "https://" : "http://";
     out += host;
     const int default_port = https ? 443 : 80;
     if (port != default_port) out += ":" + std::to_string(port);
-    out += path;
     return out;
 }
+
+std::string BaseUrl::to_string() const { return origin() + path; }
 
 bool is_loopback_host(std::string_view host) {
     const std::string h = text::to_lower_ascii(host);

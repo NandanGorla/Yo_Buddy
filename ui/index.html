@@ -54,8 +54,8 @@
                   aria-label="Message" maxlength="100000"></textarea>
         <div class="capture-controls">
           <select id="capture-target-select" aria-label="Screenshot target">
-            <option value="monitor">Screen</option>
-            <option value="window">Window</option>
+            <option value="window" selected>Window</option>
+            <option value="monitor">Entire screen (includes other windows)</option>
           </select>
           <button type="button" class="btn" id="capture-button" title="Capture and review a screenshot">Capture</button>
         </div>
@@ -63,7 +63,7 @@
         <button type="button" class="btn" id="stop-button" hidden>Stop</button>
       </form>
       <div class="capture-ready" id="capture-ready" role="status" hidden>
-        <span>Screenshot approved; it will attach to your next message.</span>
+        <span>Screenshot attached to this draft.</span>
         <button type="button" class="btn" id="remove-capture-button">Remove</button>
       </div>
     </section>
@@ -107,29 +107,19 @@
 
       <h3>Speech output</h3>
       <label class="field">
-        <span>Windows voice</span>
-        <input type="text" id="speech-voice-input" spellcheck="false" autocomplete="off"
-               placeholder="Blank uses the system default">
+        <span>Kokoro voice</span>
+        <select id="speech-voice-input"></select>
       </label>
       <label class="field">
-        <span>Speaking rate (-10 to 10)</span>
+        <span>Speaking rate (0 is normal)</span>
         <input type="number" id="speech-rate-input" min="-10" max="10" step="1">
       </label>
-      <label class="field">
-        <span>Pitch (-10 to 10)</span>
-        <input type="number" id="speech-pitch-input" min="-10" max="10" step="1">
-      </label>
-      <label class="field">
-        <span>Neural speech server URL (optional, on this PC)</span>
-        <input type="text" id="speech-base-url-input" spellcheck="false" autocomplete="off"
-               placeholder="Blank uses Windows voices only">
-      </label>
-      <label class="field">
-        <span>Neural speech model</span>
-        <input type="text" id="speech-model-input" spellcheck="false" autocomplete="off">
-      </label>
-      <button type="button" class="btn btn-primary" id="save-speech-button">Save speech settings</button>
-      <p class="hint">Replies are read aloud with a Windows voice, named as in Windows speech settings (for example "Microsoft Zira Desktop"). If you run an OpenAI-compatible speech server on this PC, enter its URL and model to use it instead; the Windows voice then takes over whenever that server does not answer. Rate and pitch apply to Windows voices.</p>
+      <div class="row">
+        <button type="button" class="btn btn-primary" id="save-speech-button">Use voice</button>
+        <button type="button" class="btn" id="preview-speech-button">Preview saved voice</button>
+      </div>
+      <p class="hint" id="speech-library" role="status">Heart comes with Buddy. Additional voices download once and work offline.</p>
+      <p class="hint" id="speech-playback" role="status"></p>
 
       <h3>API key</h3>
       <p class="hint" id="key-status">No key stored.</p>
@@ -207,7 +197,7 @@
         <input type="text" id="overlay-caption-input" maxlength="512">
       </label>
       <button type="button" class="btn" id="overlay-caption-button">Show caption</button>
-      <p class="hint">The ring, dot, and caption colors follow the selected theme palette.</p>
+      <p class="hint">Show Buddy keeps the ring beside the pointer until you choose Clear.</p>
 
       <p class="hint" id="version-line"></p>
     </aside>
@@ -217,10 +207,10 @@
     <p class="hint" id="capture-preview-dimensions"></p>
     <p class="hint" id="capture-preview-destination"></p>
     <img id="capture-preview-image" alt="Screenshot preview; it has not been sent">
-    <p class="hint">This image stays on this device until you send your next message. Review it, then approve or discard it.</p>
+    <p class="hint">Review the image before attaching it to the message in this window.</p>
     <div class="row">
       <button type="button" class="btn" id="discard-capture-button">Discard</button>
-      <button type="button" class="btn btn-primary" id="approve-capture-button">Use with next message</button>
+      <button type="button" class="btn btn-primary" id="approve-capture-button">Attach to this draft</button>
     </div>
   </dialog>
 </body>

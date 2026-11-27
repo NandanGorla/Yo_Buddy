@@ -42,11 +42,11 @@ const el = {
   voiceModel: $('voice-model-input'),
   saveVoice: $('save-voice-button'),
   speechVoice: $('speech-voice-input'),
-  speechBaseUrl: $('speech-base-url-input'),
-  speechModel: $('speech-model-input'),
   speechRate: $('speech-rate-input'),
-  speechPitch: $('speech-pitch-input'),
   saveSpeech: $('save-speech-button'),
+  speechLibrary: $('speech-library'),
+  previewSpeech: $('preview-speech-button'),
+  speechPlayback: $('speech-playback'),
   keyStatus: $('key-status'),
   apiKey: $('api-key-input'),
   saveKey: $('save-key-button'),
@@ -139,11 +139,12 @@ function providerById(id) {
 
 // Shows one provider's stored settings in the settings form.
 function showProviderInForm(provider) {
+  if (el.baseUrl.value !== provider.base_url) el.apiKey.value = '';
   el.baseUrl.value = provider.base_url;
   el.model.value = provider.model;
   el.keyStatus.textContent = provider.has_key
-    ? `A key for ${provider.label} is stored.`
-    : `No key stored for ${provider.label}.`;
+    ? `A key is stored for ${provider.base_url}.`
+    : `Enter a key for ${provider.base_url}.`;
   el.clearKey.disabled = !provider.has_key;
   const isLocal = provider.id === 'local';
   el.apiKey.disabled = isLocal;
@@ -186,10 +187,28 @@ function showHotkeyState(hotkey) {
   }
 }
 
+function voiceLabel(id) {
+  const name = id.slice(3);
+  return name[0].toUpperCase() + name.slice(1) + (id[0] === 'b' ? ' · UK' : ' · US');
+}
+
+function showSpeechOptions() {
+  if (!state) return;
+  const speech = state.speech;
+  const voice = speech.voices.find((v) => v.id === el.speechVoice.value);
+  const downloading = Boolean(speech.downloading);
+  el.speechVoice.disabled = downloading;
+  el.saveSpeech.disabled = downloading || !voice;
+  el.saveSpeech.textContent = downloading ? 'Downloading…' : voice?.installed ? 'Use voice' : 'Download and use';
+  el.speechLibrary.textContent = downloading ? 'Downloading ' + voiceLabel(speech.downloading) + '…'
+    : 'Saved voice: ' + voiceLabel(speech.voice) + '. Heart is included. Each additional voice downloads once (510 KiB).';
+}
+
 // ---- messages from the host ----
 
 bridge.on('app.state', (payload) => {
   const firstState = state === null;
+  const previousSpeech = state?.speech;
   const previousProvider = state ? el.providerSelect.value : null;
   state = payload;
 
@@ -210,11 +229,13 @@ bridge.on('app.state', (payload) => {
   };
   fill(el.voiceBaseUrl, payload.voice.base_url);
   fill(el.voiceModel, payload.voice.model);
-  fill(el.speechVoice, payload.speech.voice);
-  fill(el.speechBaseUrl, payload.speech.base_url);
-  fill(el.speechModel, payload.speech.model);
-  fill(el.speechRate, payload.speech.rate);
-  fill(el.speechPitch, payload.speech.pitch);
+  const selectedVoice = previousSpeech && previousSpeech.voice === payload.speech.voice
+    ? el.speechVoice.value : payload.speech.voice;
+  fillSelect(el.speechVoice, payload.speech.voices.map((v) => ({
+    id: v.id, label: voiceLabel(v.id) + (v.installed ? ' · Installed' : '')
+  })), selectedVoice || payload.speech.voice);
+  if (!previousSpeech || previousSpeech.rate !== payload.speech.rate) fill(el.speechRate, payload.speech.rate);
+  showSpeechOptions();
 
   const active = providerById(payload.provider) || payload.providers[0];
   el.modelBadge.textContent = `${active.label} · ${active.model || 'no model'}`;
@@ -244,6 +265,9 @@ bridge.on('app.state', (payload) => {
 // Voice: "listening" and "transcribing" stay on screen for as long as they are true, and go
 // away when the round ends. An error stays until something else replaces it.
 let voiceProgress = '';
+bridge.on('speech.playback', ({ status }) => {
+  el.speechPlayback.textContent = 'Last playback: ' + status;
+});
 bridge.on('voice.state', (payload) => {
   if (payload.state === 'listening' || payload.state === 'listening_toggle' ||
       payload.state === 'transcribing') {
@@ -334,12 +358,18 @@ bridge.on('capture.preview', (payload) => {
   el.captureImage.src = `data:${payload.media_type};base64,${payload.base64}`;
   el.captureDimensions.textContent = `Captured ${payload.width} × ${payload.height} pixels. This preview is local.`;
   el.captureDestination.textContent = payload.remote
-    ? `If approved and used by your next message, this screenshot will be sent to ${payload.destination}.`
-    : `If approved and used by your next message, this screenshot will be sent to ${payload.destination} on this PC.`;
+    ? `Sending this draft will share the image with ${payload.destination}.`
+    : `Sending this draft will share the image with the server on this PC at ${payload.destination}.`;
   if (!el.captureDialog.open) el.captureDialog.showModal();
 });
 
-bridge.on('capture.ready', (payload) => setCaptureReady(payload.capture_id));
+bridge.on('capture.ready', (payload) => {
+  if (payload.capture_id !== capturePreviewId) return;
+  setCaptureReady(payload.capture_id);
+  capturePreviewId = '';
+  el.captureDialog.close();
+  el.captureImage.removeAttribute('src');
+});
 bridge.on('capture.cleared', (payload) => {
   if (approvedCaptureId === payload.capture_id) setCaptureReady('');
   if (capturePreviewId === payload.capture_id) {
@@ -365,7 +395,9 @@ function submitMessage() {
   if (text.length === 0 || busy) return;
   const requestId = nextRequestId();
   sentHere.add(requestId);
-  if (!send('chat.send', { request_id: requestId, text })) {
+  const message = { request_id: requestId, text };
+  if (approvedCaptureId) message.capture_id = approvedCaptureId;
+  if (!send('chat.send', message)) {
     sentHere.delete(requestId);
     return;
   }
@@ -430,6 +462,7 @@ el.settingsButton.addEventListener('click', () => {
 });
 
 el.providerSelect.addEventListener('change', () => {
+  el.apiKey.value = '';
   const provider = providerById(el.providerSelect.value);
   if (provider) showProviderInForm(provider);
 });
@@ -445,6 +478,7 @@ el.saveProvider.addEventListener('click', () => {
 el.resetProvider.addEventListener('click', () => {
   const provider = providerById(el.providerSelect.value);
   if (!provider) return;
+  el.apiKey.value = '';
   el.baseUrl.value = provider.default_base_url;
   el.model.value = provider.default_model;
 });
@@ -463,29 +497,30 @@ el.saveVoice.addEventListener('click', () => {
   }
   send('settings.set_voice', { base_url, model });
 });
+el.speechVoice.addEventListener('change', showSpeechOptions);
 el.saveSpeech.addEventListener('click', () => {
   const rate = Math.max(-10, Math.min(10, Number.parseInt(el.speechRate.value, 10) || 0));
-  const pitch = Math.max(-10, Math.min(10, Number.parseInt(el.speechPitch.value, 10) || 0));
-  const base_url = el.speechBaseUrl.value.trim();
-  const model = el.speechModel.value.trim();
-  // The neural server is optional, but a URL without a model cannot be used.
-  if (base_url.length > 0 && model.length === 0) {
-    showBanner('Enter the neural speech model, or clear the URL to use Windows voices only.');
+  send('settings.set_speech', { voice: el.speechVoice.value, rate });
+});
+el.previewSpeech.addEventListener('click', () => {
+  if (state?.muted) {
+    showBanner('Unmute Buddy to hear the voice preview.');
     return;
   }
-  send('settings.set_speech', { voice: el.speechVoice.value.trim(), base_url, model, rate, pitch });
+  overlayDebug('caption', 'Rotate the cube. Its local axes turn with it.');
 });
 
+el.baseUrl.addEventListener('input', () => { el.apiKey.value = ''; });
 el.saveKey.addEventListener('click', () => {
   const key = el.apiKey.value.trim();
   if (key.length === 0) return;
-  if (send('settings.set_api_key', { provider: el.providerSelect.value, key })) {
+  if (send('settings.set_api_key', { provider: el.providerSelect.value, base_url: el.baseUrl.value.trim(), key })) {
     el.apiKey.value = '';   // the key is not kept in the page once it has been handed over
   }
 });
 
 el.clearKey.addEventListener('click', () => {
-  send('settings.clear_api_key', { provider: el.providerSelect.value });
+  send('settings.clear_api_key', { provider: el.providerSelect.value, base_url: el.baseUrl.value.trim() });
 });
 
 // ---- floating panel settings and controls ----
@@ -523,11 +558,7 @@ el.captureButton.addEventListener('click', () => {
 
 el.approveCapture.addEventListener('click', () => {
   if (!capturePreviewId) return;
-  if (send('capture.resolve', { capture_id: capturePreviewId, action: 'approve' })) {
-    capturePreviewId = '';
-    el.captureDialog.close();
-    el.captureImage.removeAttribute('src');
-  }
+  send('capture.resolve', { capture_id: capturePreviewId, action: 'approve' });
 });
 
 el.discardCapture.addEventListener('click', () => {
@@ -535,6 +566,11 @@ el.discardCapture.addEventListener('click', () => {
   capturePreviewId = '';
   el.captureDialog.close();
   el.captureImage.removeAttribute('src');
+});
+
+el.captureDialog.addEventListener('cancel', (event) => {
+  event.preventDefault();
+  el.discardCapture.click();
 });
 
 el.removeCapture.addEventListener('click', () => {
