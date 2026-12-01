@@ -24,6 +24,7 @@ add_library(buddy_core STATIC
   src/core/hotkey.cpp
   src/core/log.cpp
   src/core/overlay_commands.cpp
+  src/core/pointer_lesson.cpp
   src/core/placement.cpp
   src/core/capture_policy.cpp
   src/core/protocol.cpp
@@ -43,6 +44,7 @@ target_link_libraries(buddy_core PUBLIC nlohmann_json::nlohmann_json)
 # --- providers: the chat provider interface and the OpenAI-compatible client. No Windows headers. ---
 add_library(buddy_providers STATIC
   src/providers/anthropic.cpp
+  src/providers/elevenlabs.cpp
   src/providers/local_endpoint.cpp
   src/providers/openai_compat.cpp
   src/providers/sse_parser.cpp
@@ -53,6 +55,7 @@ target_link_libraries(buddy_providers PUBLIC buddy_core)
 # --- platform: WinHTTP transport, Credential Manager, known folders. ---
 add_library(buddy_platform STATIC
   src/platform/credential_store.cpp
+  src/platform/elevenlabs_player.cpp
   src/platform/capture_target.cpp
   src/platform/paths.cpp
   src/platform/screen_capture.cpp
@@ -126,11 +129,13 @@ if(BUDDY_BUILD_TESTS)
     tests/test_capture_target.cpp
     tests/test_screen_capture.cpp
     tests/test_anthropic.cpp
+    tests/test_elevenlabs.cpp
     tests/test_credential_store.cpp
     tests/test_hotkey.cpp
     tests/test_local_endpoint.cpp
     tests/test_openai_compat.cpp
     tests/test_overlay_commands.cpp
+    tests/test_pointer_lesson.cpp
     tests/test_placement.cpp
     tests/test_protocol.cpp
     tests/test_settings.cpp

@@ -18,6 +18,29 @@ function isFontList(value) {
 const isColor = (v) => COLOR_RE.test(v);
 const isLength = (v) => LENGTH_RE.test(v);
 
+export function buildThemeChoices(container, themes) {
+  const fragment = document.createDocumentFragment();
+  for (const theme of themes) {
+    const swatch = document.createElement('span');
+    swatch.className = 'palette';
+    swatch.setAttribute('aria-hidden', 'true');
+    for (const token of ['bg', 'text', 'accent']) {
+      if (isColor(theme.tokens[token])) swatch.style.setProperty('--sample-' + token, theme.tokens[token]);
+    }
+    const input = document.createElement('input');
+    input.type = 'radio';
+    input.name = 'buddy-theme';
+    input.value = theme.id;
+    const name = document.createElement('span');
+    name.textContent = theme.name;
+    const label = document.createElement('label');
+    label.className = 'theme-choice';
+    label.append(input, swatch, name);
+    fragment.append(label);
+  }
+  container.replaceChildren(fragment);
+}
+
 // The token vocabulary. Mirrors kUiTokens in src/core/theme.cpp.
 const TOKENS = {
   'bg': isColor,

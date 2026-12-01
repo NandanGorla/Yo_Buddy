@@ -7,14 +7,15 @@
 
 #include "app/main_window.h"   // WindowServices
 #include "core/placement.h"
+#include "core/overlay_commands.h"
 
 namespace buddy {
 
-// The compact floating panel summoned by the global hotkey.
+// The floating drawing canvas used for illustrated lessons.
 //
 //  - Frameless, always on top, no taskbar button.
 //  - Appears next to the mouse cursor on the monitor under it (core/placement.h decides where).
-//  - Takes keyboard focus when shown, and gives it back to the window that had it when hidden.
+//  - Takes keyboard focus on manual opening. A lesson reveals the canvas without activating it.
 //  - Hides on Esc and, unless pinned or the setting is off, when another window is clicked.
 //  - Resizable by its edges, movable by its header; the size is remembered.
 //
@@ -42,7 +43,8 @@ public:
     void on_resized(std::function<void(placement::Size)> callback) { on_resized_ = std::move(callback); }
 
     void toggle();
-    void show_at_cursor();
+    void show_at_cursor(bool activate = true);
+    void set_drawing(const std::vector<overlay::Command>& commands);
     void hide(bool restore_focus);
 
     bool visible() const { return visible_; }
@@ -73,6 +75,7 @@ private:
     bool hiding_ = false;       // guards against re-entry while focus is being handed back
     bool placing_ = false;      // true while the panel positions itself (ignore DPI suggestions)
     bool page_ready_ = false;
+    std::string drawing_;
     WebViewHost webview_;
 };
 

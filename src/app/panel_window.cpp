@@ -1,5 +1,6 @@
 #include "app/panel_window.h"
 
+#include <type_traits>
 #include <vector>
 
 #include <dwmapi.h>
@@ -57,6 +58,27 @@ HWND PanelWindow::capture_target_window() const {
     return GetForegroundWindow();
 }
 
+void PanelWindow::set_drawing(const std::vector<overlay::Command>& commands) {
+    nlohmann::json shapes = nlohmann::json::array();
+    for (const auto& command : commands) {
+        shapes.push_back(std::visit([](const auto& s) -> nlohmann::json {
+            using T = std::decay_t<decltype(s)>;
+            if constexpr (std::is_same_v<T, overlay::Arrow>) {
+                return {{"type","arrow"}, {"x1",s.x1}, {"y1",s.y1}, {"x2",s.x2}, {"y2",s.y2}};
+            } else if constexpr (std::is_same_v<T, overlay::Label>) {
+                return {{"type","label"}, {"x",s.x}, {"y",s.y}, {"text",s.text}};
+            } else if constexpr (std::is_same_v<T, overlay::Circle> || std::is_same_v<T, overlay::Pulse>) {
+                return {{"type","circle"}, {"x",s.x}, {"y",s.y}, {"radius",s.radius}};
+            } else {
+                return {{"type",std::is_same_v<T, overlay::Backdrop> ? "backdrop" : "highlight"},
+                        {"x",s.x}, {"y",s.y}, {"width",s.width}, {"height",s.height}};
+            }
+        }, command));
+    }
+    drawing_ = protocol::make_message("canvas.scene", {{"shapes", std::move(shapes)}});
+    if (page_ready_) post(drawing_);
+}
+
 bool PanelWindow::create() {
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
@@ -70,7 +92,7 @@ bool PanelWindow::create() {
     // WS_POPUP: no title bar. WS_THICKFRAME: Windows still gives it a shadow, rounded corners and
     // edge resizing; WM_NCCALCSIZE below removes the visible frame.
     // WS_EX_TOOLWINDOW: no taskbar button and not in Alt+Tab. WS_EX_TOPMOST: above normal windows.
-    hwnd_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, kWindowClass, L"Buddy panel",
+    hwnd_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, kWindowClass, L"Buddy drawing canvas",
                             WS_POPUP | WS_THICKFRAME | WS_CLIPCHILDREN, 0, 0, 440, 560, nullptr, nullptr,
                             services_.instance, this);
     return hwnd_ != nullptr;
@@ -118,16 +140,18 @@ void PanelWindow::create_webview() {
     config.user_data_dir = services_.user_data_dir;
     config.background = background_;
     config.developer_mode = services_.developer_mode;
-    config.start_path = L"/index.html?view=panel";   // the same UI, in its compact layout
+    config.start_path = L"/panel.html";
     config.start_visible = false;
     config.drag_regions = true;
     webview_.create(
         config,
         [this](std::string json) {
             if (services_.on_ui_message) services_.on_ui_message(json, ViewId::Panel);
-            if (!page_ready_) {
+            const auto message = protocol::parse_ui_message(json);
+            if (message.ok() && std::holds_alternative<protocol::AppReady>(*message.message)) {
                 page_ready_ = true;
-                if (visible_) {
+                if (!drawing_.empty()) post(drawing_);
+                if (visible_ && belongs_to_panel(GetForegroundWindow())) {
                     webview_.focus();
                     post(protocol::focus_input());
                 }
@@ -165,7 +189,7 @@ void PanelWindow::toggle() {
     }
 }
 
-void PanelWindow::show_at_cursor() {
+void PanelWindow::show_at_cursor(bool activate) {
     if (!hwnd_) return;
 
     // Remember who had the keyboard, so it can be handed back on hide.
@@ -199,12 +223,13 @@ void PanelWindow::show_at_cursor() {
     webview_.set_visible(true);
     layout_webview();
 
+    if (!activate) return;
     const char* method = "";
     const bool foreground_ok = win::bring_to_foreground(hwnd_, &method);
     log::info(std::string("panel shown on monitor ") + std::to_string(spot.monitor) + " at dpi " +
               std::to_string(spot.dpi) + ", foreground: " + method);
 
-    // Put the caret in the message box so typing works straight away.
+    // A manually opened canvas accepts keyboard controls.
     if (foreground_ok) SetFocus(hwnd_);
     webview_.focus();
     if (page_ready_) post(protocol::focus_input());

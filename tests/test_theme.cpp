@@ -68,10 +68,12 @@ TEST_CASE("theme: a complete theme parses", "[theme]") {
     CHECK(result.theme->overlay.at("label-bg") == "#000000cc");
 }
 
-TEST_CASE("theme: the shipped light and dark themes are valid", "[theme]") {
+TEST_CASE("theme: every shipped preset is selectable", "[theme]") {
     const ThemeSet set = load_themes({std::filesystem::path(BUDDY_SOURCE_DIR) / "themes"});
     for (const LoadIssue& issue : set.issues) FAIL_CHECK(issue.file << ": " << issue.problem);
-    REQUIRE(set.themes.size() >= 2);
+    REQUIRE(set.themes.size() >= 5);
+    for (const auto id : {"tidepool", "plum", "high-contrast"}) CHECK(pick_theme(set, id).id == id);
+    CHECK(pick_theme(set, "high-contrast").kind == "high-contrast");
     CHECK(pick_theme(set, "light").id == "light");
     CHECK(pick_theme(set, "light").kind == "light");
     CHECK(pick_theme(set, "dark").id == "dark");

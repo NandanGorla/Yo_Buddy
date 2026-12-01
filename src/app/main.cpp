@@ -2,7 +2,7 @@
 //
 // Buddy lives in the notification area ("tray"). A hidden host window owns the tray icon, the
 // global hotkey and the single-instance handshake. Two windows show the web UI:
-//   - the floating panel, shown by the voice hotkey (app/panel_window.*)
+//   - the floating canvas, shown for illustrated lessons (app/panel_window.*)
 //   - the main window with chat and settings, opened from the tray (app/main_window.*)
 // Both are views of the same AppController, so they always show the same conversation.
 
@@ -24,6 +24,7 @@
 #include "core/log.h"
 #include "core/push_to_talk.h"
 #include "platform/credential_store.h"
+#include "platform/elevenlabs_player.h"
 #include "platform/paths.h"
 #include "platform/kokoro_voice.h"
 #include "platform/wasapi_recorder.h"
@@ -45,6 +46,7 @@ constexpr UINT kCmdSettings = 1002;
 constexpr UINT kCmdMute = 1003;
 constexpr UINT kCmdQuit = 1004;
 constexpr UINT kCmdCancelVoice = 1005;
+constexpr UINT kCmdOpenPanel = 1006;
 constexpr UINT kTrayIconId = 1;
 // Runs only while the microphone is recording.
 constexpr UINT_PTR kVoiceTimer = 7;
@@ -103,11 +105,13 @@ public:
         dispatcher_->attach(host_);
         registrar_.attach(host_);
         transport_ = std::make_unique<WinHttpTransport>(win::widen(std::string("Buddy/") + BUDDY_VERSION));
-        speech_ = std::make_unique<kokoro::Narrator>(paths::exe_dir() / "kokoro", paths::data_dir() / "kokoro-v1", [this](std::string status) {
+        auto report_speech = [this](std::string status) {
             dispatcher_->post([this, status = std::move(status)] {
                 if (controller_) controller_->report_playback(status);
             });
-        });
+        };
+        speech_ = std::make_unique<kokoro::Narrator>(paths::exe_dir() / "kokoro", paths::data_dir() / "kokoro-v1", report_speech);
+        cloud_speech_ = std::make_unique<elevenlabs::Player>(*transport_, report_speech);
         credentials_ = std::make_unique<WinCredentialStore>(profile_.empty() ? L"Buddy/" : L"Buddy-" + profile_ + L"/");
 
         AppController::Deps deps;
@@ -139,13 +143,18 @@ public:
             return GetForegroundWindow();
         };
         deps.open_main = [this](bool settings) { open_main(settings); };
-        deps.speak = [this](std::string text) {
-            if (speech_ && controller_) {
-                const auto& s = controller_->settings();
-                speech_->configure(s.speech_voice, s.speech_rate);
-                speech_->speak(std::move(text));
-            }
+        deps.open_panel = [this] { if (panel_) panel_->show_at_cursor(); };
+        deps.speak = [this](std::string text) { speak(std::move(text)); };
+        deps.draw_lesson = [this](std::vector<overlay::Command> commands) {
+            if (panel_) panel_->set_drawing(commands);
         };
+        deps.reveal_drawing = [this] { if (panel_ && !panel_->visible()) panel_->show_at_cursor(false); };
+        deps.narrate_lesson = [this](std::string sentence, std::string next, std::function<void(bool)> finished) {
+            speak(std::move(sentence), std::move(finished), std::move(next));
+        };
+        deps.stop_speech = [this] { stop_speech(); };
+        deps.prepare_local_speech = [this] { if (speech_) speech_->prepare(); };
+        deps.clear_cloud_audio = [this] { if (cloud_speech_) cloud_speech_->clear(); };
         deps.show_caption = [this](std::string text) {
             if (overlay_) overlay_->set_caption(win::widen(text));
         };
@@ -158,15 +167,17 @@ public:
             log::info("overlay.debug dispatch action=" + command.action);
             if (command.action == "clear") {
                 overlay_->clear();
+                if (panel_) panel_->set_drawing({});
             } else if (command.action == "indicator") {
                 overlay_->set_indicator(true);
             } else if (command.action == "caption") {
                 overlay_->set_caption(win::widen(command.caption));
             } else if (command.action == "demo") {
-                overlay_->set_indicator(true);
-                overlay_->set_commands({overlay::Arrow{180, 180, 360, 280},
-                                        overlay::Highlight{400, 180, 260, 120},
-                                        overlay::Pulse{530, 240, 24, 1200}});
+                if (panel_) {
+                    panel_->set_drawing({overlay::Circle{120, 160, 43}, overlay::Highlight{332, 105, 160, 110},
+                                         overlay::Arrow{166, 160, 327, 160}});
+                    if (!panel_->visible()) panel_->show_at_cursor(false);
+                }
             }
         };
         controller_ = std::make_unique<AppController>(std::move(deps));
@@ -260,11 +271,12 @@ private:
         if (main_) {
             main_->show(settings);
             main_->apply_theme();
+            if (!settings && speech_) speech_->prepare();
         }
     }
 
     void post_ui(const std::string& json) {
-        // Every window shows the same state, so every message goes to both.
+        // App and lesson state is shared. Conversation messages target the main window.
         if (main_) main_->post(json);
         if (panel_) panel_->post(json);
     }
@@ -282,10 +294,13 @@ private:
             panel_->apply_theme();
         }
         if (main_) main_->apply_theme();
+        if (overlay_) overlay_->set_theme(controller_->active_theme());
         if (transcriber_) transcriber_->configure({s.voice_base_url, s.voice_model});
         if (speech_) {
-            speech_->set_muted(s.muted);
+            speech_->configure(s.speech_voice, s.speech_rate);
+            speech_->set_muted(s.muted || s.speech_provider != "kokoro");
         }
+        if (s.muted && cloud_speech_) cloud_speech_->stop();
         update_tray_tip();
     }
 
@@ -350,6 +365,7 @@ private:
         HMENU menu = CreatePopupMenu();
         if (!menu) return;
         AppendMenuW(menu, MF_STRING, kCmdOpen, L"Open Buddy");
+        AppendMenuW(menu, MF_STRING, kCmdOpenPanel, L"Open drawing canvas");
         AppendMenuW(menu, MF_STRING, kCmdSettings, L"Settings");
         AppendMenuW(menu, MF_STRING | (controller_->settings().muted ? MF_CHECKED : 0), kCmdMute, L"Mute");
         AppendMenuW(menu, MF_STRING, kCmdCancelVoice, L"Cancel voice");
@@ -367,6 +383,7 @@ private:
     void on_command(UINT command) {
         switch (command) {
             case kCmdOpen: open_main(false); break;
+            case kCmdOpenPanel: if (panel_) panel_->show_at_cursor(); break;
             case kCmdSettings: open_main(true); break;
             case kCmdMute:
                 controller_->set_muted(!controller_->settings().muted);
@@ -383,6 +400,7 @@ private:
         // Voice first: a recording in progress is dropped (never sent), and speech goes quiet.
         KillTimer(host_, kVoiceTimer);
         voice_.reset();
+        cloud_speech_.reset();
         speech_.reset();
         if (controller_) controller_->shutdown();   // also releases the hotkey
         remove_tray_icon();
@@ -469,9 +487,10 @@ private:
 
         switch (push_to_talk_.on_press(GetTickCount64())) {
             case voice::PushToTalk::Action::Start:
-                if (speech_) speech_->stop();   // so Buddy does not talk over, or record, itself
-                if (panel_) panel_->show_at_cursor();
+                if (controller_) controller_->pause_lesson();
+                stop_speech();
                 if (voice_->start()) {
+                    if (speech_) speech_->prepare();
                     SetTimer(host_, kVoiceTimer, kVoicePollMs, nullptr);
                 } else {
                     push_to_talk_.reset();
@@ -505,10 +524,33 @@ private:
 
     // Tray and UI "Cancel voice": drop any recording or transcription, and stop talking.
     void cancel_voice() {
+        if (controller_) controller_->pause_lesson();
         KillTimer(host_, kVoiceTimer);
         push_to_talk_.reset();
         if (voice_) voice_->cancel();
+        stop_speech();
+    }
+
+    void stop_speech() {
         if (speech_) speech_->stop();
+        if (cloud_speech_) cloud_speech_->stop();
+    }
+
+    void speak(std::string text, std::function<void(bool)> finished = {}, std::string next = {}) {
+        stop_speech();
+        if (!controller_ || !speech_ || !cloud_speech_ || controller_->settings().muted) {
+            if (finished) finished(false);
+            return;
+        }
+        const auto& settings = controller_->settings();
+        if (settings.speech_provider == "elevenlabs") {
+            auto key = credentials_->get(elevenlabs::credential);
+            cloud_speech_->speak(key.value_or(""), settings.eleven_voice, std::move(text), std::move(finished));
+        } else {
+            speech_->configure(settings.speech_voice, settings.speech_rate);
+            speech_->set_muted(false);
+            speech_->speak(std::move(text), std::move(finished), std::move(next));
+        }
     }
 
     // Called on whichever thread the voice session reports from.
@@ -560,6 +602,7 @@ private:
 
     // Voice. The session uses the recorder and the transcriber, so it is declared after them.
     std::unique_ptr<kokoro::Narrator> speech_;
+    std::unique_ptr<elevenlabs::Player> cloud_speech_;
     std::unique_ptr<WasapiRecorder> recorder_;
     std::unique_ptr<LocalTranscriber> transcriber_;
     std::unique_ptr<VoiceSession> voice_;

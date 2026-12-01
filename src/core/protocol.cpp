@@ -1,5 +1,6 @@
 #include "core/protocol.h"
 #include "core/kokoro_catalog.h"
+#include "core/settings.h"
 
 #include <initializer_list>
 
@@ -81,6 +82,13 @@ ParseResult parse_payload(const std::string& type, const json& p) {
         if (!id || !is_valid_id(*id)) return bad_payload(type, "request_id is not a valid id");
         return ok(ChatCancel{*id});
     }
+    if (type == "lesson.control") {
+        if (!has_exactly(p, {"action"})) return bad_payload(type, "expected action");
+        const auto* action = string_field(p, "action");
+        if (!action || (*action != "next" && *action != "previous" && *action != "pause" &&
+                        *action != "replay" && *action != "dismiss")) return bad_payload(type, "invalid lesson action");
+        return ok(LessonControl{*action});
+    }
     if (type == "chat.clear") {
         if (!has_exactly(p, {})) return bad_payload(type, "expected an empty payload");
         return ok(ChatClear{});
@@ -129,6 +137,13 @@ ParseResult parse_payload(const std::string& type, const json& p) {
         }
         if (!model || !is_valid_model(*model) || model->empty()) return bad_payload(type, "model is invalid");
         return ok(SetVoice{*base_url, *model});
+    }
+    if (type == "settings.list_eleven_voices" && has_exactly(p, {})) return ok(ListElevenVoices{});
+    if (type == "settings.set_eleven_voice") {
+        const auto* voice = string_field(p, "voice");
+        if (!has_exactly(p, {"voice"}) || !voice || !settings::valid_eleven_voice(*voice))
+            return bad_payload(type, "invalid ElevenLabs voice ID");
+        return ok(SetElevenVoice{*voice});
     }
     if (type == "settings.set_speech") {
         if (!has_exactly(p, {"voice", "rate"})) return bad_payload(type, "expected voice and rate");
@@ -220,6 +235,10 @@ ParseResult parse_payload(const std::string& type, const json& p) {
     if (type == "window.hide") {
         if (!has_exactly(p, {})) return bad_payload(type, "expected an empty payload");
         return ok(WindowHide{});
+    }
+    if (type == "window.open_panel") {
+        if (!has_exactly(p, {})) return bad_payload(type, "expected an empty payload");
+        return ok(OpenPanel{});
     }
     if (type == "window.open_main") {
         if (!has_exactly(p, {"settings"}) || !p["settings"].is_boolean()) {

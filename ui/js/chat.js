@@ -5,10 +5,9 @@ import { renderMarkdown } from './markdown.js';
 const STICK_TO_BOTTOM_PX = 80;
 
 export class ChatView {
-  constructor(listElement, emptyHint, onExpand = () => {}) {
+  constructor(listElement, emptyHint) {
     this.list = listElement;
     this.emptyHint = emptyHint;
-    this.onExpand = onExpand;
     this.active = null;   // the reply being streamed: { requestId, body, text, article, renderQueued }
   }
 
@@ -35,26 +34,19 @@ export class ChatView {
       active.renderQueued = true;
       requestAnimationFrame(() => {
         active.renderQueued = false;
-        this.#render(active);
+        if (this.active === active) this.#render(active);
       });
     }
   }
 
-  finish(requestId, note, expandAvailable = false) {
+  finish(requestId, note) {
     const active = this.active;
     if (!active || active.requestId !== requestId) return;
+    const stick = this.#isNearBottom();
     this.#render(active);
     if (active.text.length === 0) active.body.textContent = '(no reply text)';
     if (note) this.#addNote(active.article, note);
-    if (expandAvailable && active.text.length > 0) {
-      const expand = document.createElement('button');
-      expand.type = 'button';
-      expand.className = 'btn msg-expand';
-      expand.textContent = 'Expand in full window';
-      expand.addEventListener('click', this.onExpand);
-      active.article.append(expand);
-    }
-    this.#scrollToBottom();
+    if (stick) this.#scrollToBottom();
     this.active = null;
   }
 
@@ -77,6 +69,7 @@ export class ChatView {
   // that is still streaming: { requestId, model, partial }.
   showHistory(messages, active) {
     this.clear();
+    this.restoring = true;
     for (const message of messages) {
       if (message.role === 'user') {
         this.addUser(message.text);
@@ -91,6 +84,8 @@ export class ChatView {
       this.startAssistant(active.requestId, active.model);
       if (active.partial.length > 0) this.appendDelta(active.requestId, active.partial);
     }
+    this.restoring = false;
+    this.#scrollToBottom();
   }
 
   clear() {
@@ -126,8 +121,9 @@ export class ChatView {
 
   #append(article) {
     this.emptyHint.hidden = true;
+    if (!this.restoring) article.classList.add('msg-enter');
     this.list.append(article);
-    this.#scrollToBottom();
+    if (!this.restoring) this.#scrollToBottom();
   }
 
   #isNearBottom() {

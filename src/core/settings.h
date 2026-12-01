@@ -30,7 +30,7 @@ struct Settings {
     int panel_height = 560;
     bool hide_on_click_away = true;           // hide the panel when another window is clicked
     bool panel_pinned = false;                // pinned: stays open until hidden explicitly
-    bool captions_first = true;               // short replies become captions; complex replies stay in the panel
+    bool captions_first = true;               // show eligible typed replies as desktop captions
     bool muted = false;                       // tray "Mute"; silences spoken output
 
     // Voice input: a speech-to-text server the user runs on this PC (loopback only). It is
@@ -38,6 +38,8 @@ struct Settings {
     std::string voice_base_url = "http://127.0.0.1:8000/v1";
     std::string voice_model = "whisper-1";
 
+    std::string speech_provider = "kokoro";
+    std::string eleven_voice;
     std::string speech_voice = "af_heart";
     int speech_rate = 0;  // -10..10, normal at zero
 
@@ -56,6 +58,7 @@ struct Settings {
 
 // The built-in provider list with default endpoints and models.
 Settings defaults();
+bool valid_eleven_voice(std::string_view id);
 
 // Parses stored settings. Anything missing or invalid falls back to its default and is reported
 // in `warnings` (when given), so a damaged file can never stop the app from starting.

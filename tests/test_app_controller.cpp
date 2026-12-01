@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "app/app_controller.h"
+#include "app/overlay_window.h"
 #include "fake_transport.h"
 #include "platform/kokoro_download.h"
 #include "platform/kokoro_voice.h"
@@ -201,7 +202,7 @@ TEST_CASE("controller: app.ready is answered with the full state", "[controller]
 
     std::vector<std::string> theme_ids;
     for (const json& t : state["themes"]) theme_ids.push_back(t["id"]);
-    CHECK(theme_ids == std::vector<std::string>{"dark", "light"});
+    CHECK(theme_ids == std::vector<std::string>{"dark", "high-contrast", "light", "plum", "tidepool"});
     CHECK(state["themes"][0]["tokens"].contains("accent"));
 
     REQUIRE(state["providers"].size() == 3);
@@ -234,6 +235,112 @@ TEST_CASE("controller: chatting without an API key is refused before any request
     CHECK(errors[0]["request_id"] == "r1");
     CHECK(errors[0]["code"] == "not_configured");
     CHECK(h.transport.calls == 0);
+}
+
+TEST_CASE("pointer chat draws and narrates each verified step, including spoken follow-ups and local replay", "[controller][lesson]") {
+    std::vector<std::function<void(bool)>> endings;
+    std::vector<std::vector<overlay::Command>> drawings;
+    Harness h("pointer-lesson");
+    h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "sk-ant-test";
+    int reveals = 0;
+    h.make_controller([&](auto& deps) {
+        deps.reveal_drawing = [&] { ++reveals; };
+        deps.draw_lesson = [&](auto commands){ drawings.push_back(std::move(commands)); };
+        deps.narrate_lesson = [&](auto sentence, auto, auto done) {
+            h.spoken.push_back(std::move(sentence));
+            endings.push_back(std::move(done));
+        };
+        deps.stop_speech = [] {};
+    });
+    script_reply(h.transport, {"The pointer stores an address."});
+    h.ui("chat.send", {{"request_id","ptr1"},{"text","Explain this: int apples=3, pears=5; int* p=&apples;"}});
+    REQUIRE(h.wait_for_reply());
+    CHECK(reveals == 1);
+    REQUIRE(drawings.size() == 1);
+    REQUIRE(endings.size() == 1);
+    CHECK(h.spoken.back() == h.captions.back());
+    CHECK(h.last_request_body().dump().find("pears = 5") != std::string::npos);
+    h.sent.clear();
+    h.controller->submit_voice_text("p=&pears; *p=8;");
+    REQUIRE(h.wait_for_reply());
+    REQUIRE(endings.size() == 2);
+    REQUIRE(h.of_type("lesson.state").back()["step"] == 1);
+    CHECK(h.of_type("lesson.state").back()["focus"] == json{{"pointer","p"},{"target","pears"},{"value",5}});
+    CHECK(h.spoken.back().find("pears, whose value is 5") != std::string::npos);
+    endings.front()(true); // Stale completion from the previous turn.
+    h.pump();
+    CHECK(endings.size() == 2);
+    h.ui("lesson.control", {{"action","pause"}});
+    endings[1](true);
+    h.pump();
+    CHECK_FALSE(h.of_type("lesson.state").back()["playing"].get<bool>());
+    h.ui("lesson.control", {{"action","replay"}});
+    REQUIRE(endings.size() == 3);
+    endings[2](true);
+    h.pump();
+    REQUIRE(endings.size() == 4);
+    CHECK(h.of_type("lesson.state").back()["step"] == 2);
+    CHECK(h.of_type("lesson.state").back()["focus"]["value"] == 8);
+    CHECK(h.spoken.back().find("sets pears to 8") != std::string::npos);
+    h.controller->set_muted(true);
+    h.ui("lesson.control", {{"action","previous"}});
+    CHECK(h.of_type("lesson.state").back()["step"] == 1);
+    CHECK(endings.size() == 4);
+    h.ui("lesson.control", {{"action","next"}});
+    CHECK(h.of_type("lesson.state").back()["step"] == 2);
+    CHECK(h.transport.calls == 2);
+    h.ui("app.ready");
+    CHECK(h.of_type("lesson.state").back()["count"] == 2);
+    h.ui("lesson.control", {{"action","dismiss"}});
+    CHECK(drawings.back().empty());
+    CHECK(h.of_type("lesson.state").back()["count"] == 0);
+    CHECK(h.of_type("lesson.state").back()["focus"].is_null());
+    endings[3](true);
+    h.pump();
+    CHECK(endings.size() == 4);
+}
+
+TEST_CASE("a chat example advances its desktop drawing after real Kokoro playback", "[.lesson-desktop]") {
+    std::atomic<int> played{0};
+    std::atomic<bool> used_prepared{false};
+    kokoro::Narrator narrator(paths::exe_dir() / "kokoro", {}, [&](std::string status) {
+        if (status.starts_with("Kokoro (af_heart). Playback started in ")) ++played;
+        if (status.ends_with("(prepared step).")) used_prepared.store(true);
+    });
+    OverlayWindow window(GetModuleHandleW(nullptr), theme::builtin_theme());
+    REQUIRE(window.create());
+    Harness h("pointer-desktop");
+    h.make_controller([&](auto& deps) {
+        deps.draw_lesson = [&](auto drawing) {
+            window.set_commands(std::move(drawing));
+            UpdateWindow(window.hwnd());
+        };
+        deps.prepare_local_speech = [&] { narrator.prepare(); };
+        deps.narrate_lesson = [&](auto sentence, auto next, auto done) {
+            narrator.speak(std::move(sentence), std::move(done), std::move(next));
+        };
+        deps.stop_speech = [&] { narrator.stop(); };
+    });
+    h.ui("settings.set_provider", {{"provider", "local"}, {"base_url", "http://127.0.0.1:9931/v1"}, {"model", "test"}});
+    script_openai_reply(h.transport, {"Here is an example.\n~~~cpp\nint score=2; int *p=&score; *p=4;\n~~~"});
+    h.ui("chat.send", {{"request_id","desktop-example"}, {"text","Can you illustrate an integer pointer in C++?"}});
+    REQUIRE(h.wait_for_reply());
+    REQUIRE(IsWindowVisible(window.hwnd()));
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+    while (std::chrono::steady_clock::now() < deadline) {
+        h.pump();
+        auto states = h.of_type("lesson.state");
+        if (!states.empty() && states.back()["step"] == 2 && states.back()["playing"] == false) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(15));
+    }
+    CHECK(played == 2);
+    CHECK(used_prepared.load());
+    CHECK(h.of_type("lesson.state").back()["step"] == 2);
+    CHECK(h.of_type("lesson.state").back()["playing"] == false);
+    CHECK(h.captions.back().find("sets score to 4") != std::string::npos);
+    CHECK(h.transport.calls == 1);
+    h.ui("lesson.control", {{"action","dismiss"}});
+    CHECK_FALSE(IsWindowVisible(window.hwnd()));
 }
 
 TEST_CASE("controller: a chat streams started, deltas and done", "[controller]") {
@@ -582,7 +689,7 @@ TEST_CASE("controller: UI log lines are accepted quietly", "[controller]") {
 
 // ---- companion shell (M1.5) ----
 
-TEST_CASE("controller: a window that loads gets the state and then the conversation", "[controller][shell]") {
+TEST_CASE("controller: only the main window receives conversation history", "[controller][shell]") {
     Harness h("history-sync");
     h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "k";
     script_reply(h.transport, {"the answer"});
@@ -591,6 +698,9 @@ TEST_CASE("controller: a window that loads gets the state and then the conversat
 
     h.sent.clear();
     h.ui("app.ready", json::object(), ViewId::Panel);
+    CHECK_FALSE(h.has("chat.history"));
+    h.sent.clear();
+    h.ui("app.ready");
     REQUIRE(h.sent.size() == 2);
     CHECK(h.sent[0]["type"] == "app.state");
     CHECK(h.sent[1]["type"] == "chat.history");
@@ -772,6 +882,42 @@ TEST_CASE("controller: the transcription server must be on this PC", "[controlle
     CHECK(h.controller->settings().voice_model == "small.en");
 }
 
+TEST_CASE("ElevenLabs saves a scoped key, lists voices and persists narration independently of chat", "[controller][elevenlabs]") {
+    Harness h("eleven-settings");
+    const json key_fields = {{"provider", "elevenlabs"}, {"base_url", "https://api.elevenlabs.io"}};
+    auto key = key_fields;
+    key["key"] = "private-test-voice-credential";
+    h.ui("settings.set_eleven_voice", {{"voice", "VoiceID"}});
+    REQUIRE(h.controller->settings().speech_provider == "kokoro");
+    auto wrong_server = key;
+    wrong_server["base_url"] = "https://example.com";
+    h.ui("settings.set_api_key", wrong_server);
+    REQUIRE(h.credentials.entries.empty());
+    h.transport.chunks = {R"({"voices":[{"voice_id":"VoiceID","name":"My voice"}],"has_more":false})"};
+    h.ui("settings.set_api_key", key);
+    REQUIRE(h.pump_until([&] {
+        auto lists = h.of_type("speech.cloud_voices");
+        return !lists.empty() && !lists.back()["voices"].empty();
+    }));
+    CHECK(h.controller->settings().speech_provider == "kokoro");
+    const auto chat_model = h.controller->settings().active().model;
+    h.ui("settings.set_eleven_voice", {{"voice", "VoiceID"}});
+    CHECK(h.all_text_sent().find("private-test-voice-credential") == std::string::npos);
+    CHECK(settings::to_json(h.controller->settings()).find("private-test-voice-credential") == std::string::npos);
+    h.make_controller();
+    REQUIRE(h.controller->settings().speech_provider == "elevenlabs");
+    CHECK(h.controller->settings().eleven_voice == "VoiceID");
+    CHECK(h.controller->settings().active().model == chat_model);
+    h.ui("settings.set_eleven_voice", {{"voice", "../other"}});
+    CHECK(h.controller->settings().eleven_voice == "VoiceID");
+    h.ui("settings.set_speech", {{"voice", "af_heart"}, {"rate", 0}});
+    CHECK(h.controller->settings().speech_provider == "kokoro");
+    h.ui("settings.set_eleven_voice", {{"voice", "VoiceID"}});
+    h.ui("settings.clear_api_key", key_fields);
+    CHECK(h.credentials.entries.empty());
+    CHECK(h.controller->settings().speech_provider == "kokoro");
+}
+
 TEST_CASE("Settings downloads a real Kokoro voice and reuses it offline after restart", "[.kokoro-network]") {
     WinHttpTransport network(L"Buddy voice acceptance");
     Harness h("kokoro-live");
@@ -888,11 +1034,18 @@ TEST_CASE("controller: a spoken question that cannot be sent says why", "[contro
 
 TEST_CASE("controller: a finished reply is read aloud, unless muted", "[controller][voice]") {
     Harness h("speak");
+    int preparations = 0, reveals = 0;
+    h.make_controller([&](auto& deps) {
+        deps.prepare_local_speech = [&] { ++preparations; };
+        deps.reveal_drawing = [&] { ++reveals; };
+    });
     h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "sk-ant-test";
 
     script_reply(h.transport, {"Hello", " ", "world"});
     h.ui("chat.send", {{"request_id", "r1"}, {"text", "say hello"}});
     REQUIRE(h.wait_for_reply());
+    CHECK(preparations == 1);
+    CHECK(reveals == 0);
     CHECK(h.spoken == std::vector<std::string>{"Hello world"});
     CHECK(h.captions == std::vector<std::string>{"Hello world"});
 
@@ -901,6 +1054,8 @@ TEST_CASE("controller: a finished reply is read aloud, unless muted", "[controll
     script_reply(h.transport, {"Quiet"});
     h.ui("chat.send", {{"request_id", "r2"}, {"text", "again"}});
     REQUIRE(h.wait_for_reply());
+    CHECK(preparations == 1);
+    CHECK(reveals == 0);
     CHECK(h.spoken.size() == 1);   // nothing new
     CHECK(h.captions == std::vector<std::string>{"Hello world", "Quiet"});
 }
@@ -925,20 +1080,20 @@ TEST_CASE("controller: a code reply is spoken but not captioned", "[controller][
     CHECK(h.captions.empty());
 }
 
-TEST_CASE("controller: captions-first hides short panel replies and offers expansion for complex ones",
+TEST_CASE("controller: desktop captions for short replies leave the drawing canvas alone",
           "[controller][m4]") {
-    SECTION("short plain text becomes a caption and hides the panel") {
+    SECTION("short plain text becomes a caption") {
         Harness h("captions-first-short");
         h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "k";
         script_reply(h.transport, {"Click File, then New."});
         h.ui("chat.send", {{"request_id", "r1"}, {"text", "how do I start?"}}, ViewId::Panel);
         REQUIRE(h.wait_for_reply());
         CHECK(h.captions == std::vector<std::string>{"Click File, then New."});
-        CHECK(h.hidden == std::vector<ViewId>{ViewId::Panel});
+        CHECK(h.hidden.empty());
         CHECK(h.of_type("chat.done").back()["expand_available"] == false);
     }
 
-    SECTION("code stays in the panel and has an expand action") {
+    SECTION("code stays in the main conversation") {
         Harness h("captions-first-code");
         h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "k";
         script_reply(h.transport, {"```cpp\nint answer = 42;\n```"});
@@ -946,11 +1101,11 @@ TEST_CASE("controller: captions-first hides short panel replies and offers expan
         REQUIRE(h.wait_for_reply());
         CHECK(h.captions.empty());
         CHECK(h.hidden.empty());
-        CHECK(h.of_type("chat.done").back()["expand_available"] == true);
+        CHECK(h.of_type("chat.done").back()["expand_available"] == false);
     }
 }
 
-TEST_CASE("controller: always-in-panel disables short reply captions and auto-hide", "[controller][m4]") {
+TEST_CASE("controller: turning off short typed captions leaves the drawing canvas alone", "[controller][m4]") {
     Harness h("always-panel");
     h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "k";
     h.ui("settings.set_panel", {{"hide_on_click_away", true}, {"pinned", false}, {"captions_first", false}});

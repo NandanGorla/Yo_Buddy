@@ -208,6 +208,8 @@ TEST_CASE("protocol: companion shell messages parse", "[protocol]") {
     CHECK_FALSE(capture_policy.send_preview);
 
     expect<WindowHide>(envelope("window.hide", json::object()));
+    expect<OpenPanel>(envelope("window.open_panel", json::object()));
+    CHECK(error_of(envelope("window.open_panel", {{"record", true}})) == "invalid_payload");
     CHECK(expect<OpenMain>(envelope("window.open_main", {{"settings", true}})).settings);
     CHECK_FALSE(expect<OpenMain>(envelope("window.open_main", {{"settings", false}})).settings);
     const auto capture = expect<CaptureRequest>(envelope("capture.request", {{"target", "monitor"}, {"preview", true}}));

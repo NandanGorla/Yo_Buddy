@@ -1,6 +1,7 @@
 #include "core/settings.h"
 #include "core/kokoro_catalog.h"
 
+#include <algorithm>
 #include <fstream>
 #include <sstream>
 #include <system_error>
@@ -11,6 +12,7 @@
 #include "core/placement.h"
 #include "core/protocol.h"
 #include "core/theme.h"
+#include "core/text.h"
 #include "core/url.h"
 
 namespace buddy::settings {
@@ -41,6 +43,12 @@ ProviderConfig* Settings::find(std::string_view id) {
 const ProviderConfig& Settings::active() const {
     if (const ProviderConfig* p = find(provider)) return *p;
     return providers.front();
+}
+
+bool valid_eleven_voice(std::string_view id) {
+    return !id.empty() && id.size() <= 128 && std::all_of(id.begin(), id.end(), [](unsigned char c) {
+        return text::is_ascii_alnum(c) || c == '_' || c == '-';
+    });
 }
 
 Settings defaults() {
@@ -163,6 +171,10 @@ Settings from_json(std::string_view text, std::vector<std::string>* warnings) {
         }
     }
     if (const auto it = root.find("speech"); it != root.end() && it->is_object()) {
+        if (const auto voice = it->find("eleven_voice"); voice != it->end() && voice->is_string() &&
+            valid_eleven_voice(voice->get_ref<const std::string&>())) s.eleven_voice = voice->get<std::string>();
+        if (!s.eleven_voice.empty() && it->contains("provider") && (*it)["provider"] == "elevenlabs")
+            s.speech_provider = "elevenlabs";
         // Older profiles stored Kokoro as "kokoro/af_heart" in model and a Windows name in voice.
         for (const char* key : {"voice", "model"}) {
             const auto field = it->find(key);
@@ -242,7 +254,8 @@ std::string to_json(const Settings& settings) {
                        {"muted", settings.muted},
                        {"voice", {{"base_url", settings.voice_base_url}, {"model", settings.voice_model}}},
                        {"speech",
-                        {{"voice", settings.speech_voice}, {"rate", settings.speech_rate}}},
+                        {{"voice", settings.speech_voice}, {"rate", settings.speech_rate},
+                         {"provider", settings.speech_provider}, {"eleven_voice", settings.eleven_voice}}},
                        {"overlay",
                         {{"ring", settings.overlay_ring_color},
                          {"dot", settings.overlay_dot_color},

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
+  <title>Buddy drawing canvas</title>
+  <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="css/panel.css">
+  <script type="module" src="js/panel.js"></script>
+</head>
+<body class="drawing-window">
+  <header class="canvas-bar">
+    <h1>Drawing canvas</h1>
+    <button id="pin-button" class="btn quiet" type="button" aria-pressed="false">Pin</button>
+    <button id="hide-button" class="btn quiet" type="button" aria-label="Hide drawing canvas" title="Hide (Esc)">×</button>
+  </header>
+  <main class="sheet">
+    <svg id="canvas" viewBox="0 0 576 352" tabindex="0" aria-label="Drawing surface. Draw with your mouse, pen or finger.">
+      <defs><marker id="arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto">
+        <path d="M0,0 L10,5 L0,10 Z"></path>
+      </marker></defs>
+      <g id="scene"></g><g id="ink" aria-hidden="true"></g>
+    </svg>
+    <p id="canvas-hint">Draw here with your mouse or pen.</p>
+  </main>
+  <div class="ink-tools">
+    <span id="lesson-position" aria-live="polite"></span>
+    <button id="undo" class="btn quiet" type="button" disabled>Undo ink</button>
+    <button id="clear-ink" class="btn quiet" type="button" disabled>Clear ink</button>
+  </div>
+  <section id="lesson" aria-label="Walkthrough" hidden>
+    <p id="lesson-sentence" role="status"></p>
+    <div class="step-tools">
+      <button class="btn" type="button" data-lesson="previous" aria-label="Previous step">←</button>
+      <button class="btn" type="button" data-lesson="replay">Replay</button>
+      <button class="btn" type="button" data-lesson="pause">Pause</button>
+      <button class="btn" type="button" data-lesson="next">Next →</button>
+      <button class="btn quiet" type="button" data-lesson="dismiss">Dismiss</button>
+    </div>
+  </section>
+</body>
+</html>

@@ -84,7 +84,7 @@ TEST_CASE("Kokoro starts real playback and mute interrupts it", "[.speech-device
     {
         std::unique_lock lock(mutex);
         REQUIRE(ready.wait_for(lock, std::chrono::seconds(60), [&]{ return !last.empty(); }));
-        CHECK(last == "Kokoro (af_heart).");
+        CHECK(last.starts_with("Kokoro (af_heart). Playback started in "));
     }
     const auto start = std::chrono::steady_clock::now();
     narrator.set_muted(true);

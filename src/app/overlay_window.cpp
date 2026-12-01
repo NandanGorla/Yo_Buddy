@@ -113,7 +113,11 @@ bool OverlayWindow::create_device() {
     if (FAILED(factory_->CreateDCRenderTarget(&props, &render_target_))) return false;
     const auto highlight = theme_->overlay.find("highlight");
     const auto color = win::color_from_hex(highlight == theme_->overlay.end() ? "" : highlight->second, RGB(255,176,0));
-    if (FAILED(render_target_->CreateSolidColorBrush(visible_color(color), &brush_)) ||
+    const auto backdrop = win::color_from_hex(theme_->overlay.at("label-bg"), RGB(25, 28, 32));
+    const auto label = win::color_from_hex(theme_->overlay.at("label-text"), RGB(255, 255, 255));
+    if (FAILED(render_target_->CreateSolidColorBrush(visible_color(backdrop), &backdrop_brush_)) ||
+        FAILED(render_target_->CreateSolidColorBrush(visible_color(label), &label_brush_)) ||
+        FAILED(render_target_->CreateSolidColorBrush(visible_color(color), &brush_)) ||
         FAILED(render_target_->CreateSolidColorBrush(visible_color(win::color_from_hex(ring_color_, color)), &ring_brush_)) ||
         FAILED(render_target_->CreateSolidColorBrush(visible_color(win::color_from_hex(dot_color_, RGB(255,255,255))), &dot_brush_)) ||
         FAILED(render_target_->CreateSolidColorBrush(visible_color(win::color_from_hex(caption_color_, RGB(255,255,255))), &text_brush_))) {
@@ -149,12 +153,16 @@ void OverlayWindow::paint(HDC dc, const RECT& area) {
     const ULONGLONG now = GetTickCount64();
     for (const auto& command : commands_) {
         std::visit(
-            [target, brush, now, text_format = text_format_.Get(), factory = factory_.Get()](const auto& item) {
+            [target, brush, now, backdrop = backdrop_brush_.Get(), label = label_brush_.Get(), text_format = text_format_.Get(), factory = factory_.Get()](const auto& item) {
                 using T = std::decay_t<decltype(item)>;
                 if constexpr (std::is_same_v<T, overlay::Arrow>) {
                     draw_arrow(target, factory, brush,
                                D2D1::Point2F(static_cast<float>(item.x1), static_cast<float>(item.y1)),
                                D2D1::Point2F(static_cast<float>(item.x2), static_cast<float>(item.y2)));
+                } else if constexpr (std::is_same_v<T, overlay::Backdrop>) {
+                    const auto bounds = D2D1::RectF(static_cast<float>(item.x), static_cast<float>(item.y),
+                        static_cast<float>(item.x + item.width), static_cast<float>(item.y + item.height));
+                    target->FillRoundedRectangle(D2D1::RoundedRect(bounds, 12, 12), backdrop);
                 } else if constexpr (std::is_same_v<T, overlay::Circle>) {
                     target->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(static_cast<float>(item.x), static_cast<float>(item.y)),
                                                       static_cast<float>(item.radius), static_cast<float>(item.radius)),
@@ -176,7 +184,7 @@ void OverlayWindow::paint(HDC dc, const RECT& area) {
                     if (text_format) {
                         const std::wstring text = win::widen(item.text);
                         target->DrawTextW(text.c_str(), static_cast<UINT32>(text.size()),
-                                          text_format, rect, brush);
+                                          text_format, rect, label);
                     }
                 }
             },
@@ -341,11 +349,20 @@ void OverlayWindow::set_palette(std::string ring, std::string dot, std::string c
     InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
+void OverlayWindow::set_theme(const theme::Theme& theme) {
+    if (theme_ == &theme) return;
+    theme_ = &theme;
+    discard_target();
+    if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
 void OverlayWindow::discard_target() {
     brush_.Reset();
     ring_brush_.Reset();
     dot_brush_.Reset();
     text_brush_.Reset();
+    label_brush_.Reset();
+    backdrop_brush_.Reset();
     render_target_.Reset();
 }
 

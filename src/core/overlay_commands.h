@@ -40,7 +40,10 @@ struct Pulse {
     int duration_ms;
 };
 
-using Command = std::variant<Arrow, Circle, Highlight, Label, Pulse>;
+// Opaque surface behind a host-laid-out lesson, in overlay coordinates.
+struct Backdrop { double x, y, width, height; };
+
+using Command = std::variant<Arrow, Circle, Highlight, Label, Pulse, Backdrop>;
 
 struct ParseResult {
     std::vector<Command> commands;

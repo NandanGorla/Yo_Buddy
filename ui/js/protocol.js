@@ -25,6 +25,7 @@ const byteLength = (s) => encoder.encode(s).length;
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isString = (v, max = MAX_TEXT) => typeof v === 'string' && v.length <= max;
 const isId = (v) => typeof v === 'string' && ID_RE.test(v);
+const isElevenVoice = (v) => typeof v === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(v);
 const isBool = (v) => typeof v === 'boolean';
 const isColor = (v) => typeof v === 'string' && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(v);
 const isCountOrNull = (v) => v === null || (Number.isSafeInteger(v) && v >= 0);
@@ -48,6 +49,7 @@ const OUTGOING = {
     p.text.length > 0 &&
     byteLength(p.text) <= MAX_CHAT_TEXT_BYTES,
   'chat.cancel': (p) => hasExactly(p, ['request_id']) && isId(p.request_id),
+  'lesson.control': (p) => hasExactly(p, ['action']) && ['previous','next','pause','replay','dismiss'].includes(p.action),
   'chat.clear': (p) => hasExactly(p, []),
   'voice.cancel': (p) => hasExactly(p, []),
   'settings.set_theme': (p) => hasExactly(p, ['theme']) && isId(p.theme),
@@ -73,6 +75,8 @@ const OUTGOING = {
   'settings.set_speech': (p) =>
     hasExactly(p, ['voice', 'rate']) && isKokoroId(p.voice) &&
     Number.isInteger(p.rate) && p.rate >= -10 && p.rate <= 10,
+  'settings.set_eleven_voice': (p) => hasExactly(p, ['voice']) && isElevenVoice(p.voice),
+  'settings.list_eleven_voices': (p) => hasExactly(p, []),
   'settings.set_api_key': (p) =>
     hasExactly(p, ['provider', 'base_url', 'key']) && isId(p.provider) &&
     isString(p.base_url, MAX_BASE_URL) && p.base_url.length > 0 && typeof p.key === 'string' && API_KEY_RE.test(p.key),
@@ -93,6 +97,7 @@ const OUTGOING = {
     ['demo', 'clear', 'indicator', 'caption'].includes(p.action) &&
     isString(p.caption, 512),
   'window.hide': (p) => hasExactly(p, []),
+  'window.open_panel': (p) => hasExactly(p, []),
   'window.open_main': (p) => hasExactly(p, ['settings']) && isBool(p.settings),
   'local.test_model': (p) =>
     hasExactly(p, ['endpoint', 'model']) &&
@@ -163,7 +168,9 @@ const isVoiceConfig = (v) =>
   hasExactly(v, ['base_url', 'model']) && isString(v.base_url, MAX_BASE_URL) && isString(v.model, 128);
 const isKokoroId = (id) => typeof id === 'string' && /^[ab][fm]_[a-z]{2,16}$/.test(id);
 const isSpeechConfig = (v) =>
-  hasExactly(v, ['voice', 'rate', 'voices', 'downloading']) && isKokoroId(v.voice) &&
+  hasExactly(v, ['voice', 'rate', 'voices', 'downloading', 'provider', 'eleven_voice', 'has_eleven_key']) &&
+  ['kokoro', 'elevenlabs'].includes(v.provider) && (v.eleven_voice === '' || isElevenVoice(v.eleven_voice)) &&
+  isBool(v.has_eleven_key) && isKokoroId(v.voice) &&
   Number.isInteger(v.rate) && v.rate >= -10 && v.rate <= 10 &&
   (v.downloading === '' || isKokoroId(v.downloading)) &&
   Array.isArray(v.voices) && v.voices.length <= 28 &&
@@ -172,7 +179,24 @@ const isSpeechConfig = (v) =>
 const isHistoryMessage = (m) =>
   hasExactly(m, ['role', 'text']) && ['user', 'assistant'].includes(m.role) && isString(m.text);
 
+function isCanvasShape(s) {
+  if (!isObject(s)) return false;
+  const fields = {
+    arrow: ['x1', 'y1', 'x2', 'y2'], circle: ['x', 'y', 'radius'],
+    label: ['x', 'y'], highlight: ['x', 'y', 'width', 'height'], backdrop: ['x', 'y', 'width', 'height'],
+  };
+  if (!Object.hasOwn(fields, s.type)) return false;
+  const coords = fields[s.type];
+  return hasExactly(s, ['type', ...coords, ...(s.type === 'label' ? ['text'] : [])]) &&
+    coords.every(key => Number.isFinite(s[key])) && (s.type !== 'label' || isString(s.text, 512));
+}
+
 const INCOMING = {
+  'canvas.scene': p => hasExactly(p, ['shapes']) && Array.isArray(p.shapes) &&
+    p.shapes.length <= 64 && p.shapes.every(isCanvasShape),
+  'speech.cloud_voices': (p) => hasExactly(p, ['voices', 'loading', 'error']) && isBool(p.loading) &&
+    isString(p.error, 512) && Array.isArray(p.voices) && p.voices.every((v) =>
+      hasExactly(v, ['id', 'name']) && isElevenVoice(v.id) && isString(v.name, 128)),
   'app.state': (p) =>
     hasExactly(p, ['app_version', 'themes', 'theme', 'provider', 'providers', 'busy', 'hotkey', 'panel', 'capture', 'muted', 'voice', 'speech', 'overlay']) &&
     isHotkeyState(p.hotkey) &&
@@ -199,6 +223,13 @@ const INCOMING = {
     p.providers.length <= 32 &&
     p.providers.every(isProvider) &&
     isBool(p.busy),
+  'lesson.state': (p) => hasExactly(p, ['step','count','playing','caption','focus']) &&
+    Number.isInteger(p.count) && p.count >= 0 && p.count <= 16 &&
+    Number.isInteger(p.step) && p.step >= (p.count ? 1 : 0) && p.step <= p.count &&
+    isBool(p.playing) && isString(p.caption, 512) && (p.count === 0 ? p.focus === null :
+      hasExactly(p.focus, ['pointer','target','value']) &&
+      [p.focus.pointer, p.focus.target].every(name => typeof name === 'string' && /^[A-Za-z_][A-Za-z_0-9]{0,15}$/.test(name)) &&
+      Number.isInteger(p.focus.value) && p.focus.value >= -2147483648 && p.focus.value <= 2147483647),
   'speech.playback': (p) => hasExactly(p, ['status']) && isString(p.status, 4000),
   'voice.state': (p) =>
     hasExactly(p, ['state', 'error']) &&

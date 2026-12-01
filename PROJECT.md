@@ -3,10 +3,10 @@
 ## Goal
 Build a native Windows mentor that sits beside the cursor. Someone learning Unreal should be able to select a Blueprint node, ask what it does, and hear an explanation while Buddy sketches over the editor. They can ask for a demonstration or do the next step themselves. HeyClicky’s narrated drawings and Hitodama’s region selection and desktop actions are product references. Buddy uses its own interaction design and assets. [HeyClicky changelog](https://www.heyclicky.com/changelog) · [Hitodama](https://hitodama.in/)
 
-The core lesson should work with a user-run chat model and local narrator, with no Buddy subscription or cloud account required. Buddy runs Kokoro locally for all narration, with Heart included and optional voice downloads independent of the chosen chat model.
+The core lesson should work with a user-run chat model and local narrator, with no Buddy subscription or cloud account required. Kokoro is the default, with Heart included and optional voice downloads. Users can select ElevenLabs streaming speech with their own key and voice independently of the chat model.
 
 ## Product shape (overlay-first)
-Buddy is a tray-resident overlay companion, not a windowed chatbot. There is no persistent main window. The primary experience: a global hotkey summons a compact floating panel near the cursor; push-to-talk follows; answers appear as short captions or bubbles near the cursor; arrows and highlights are drawn over the user's real apps. The full window (settings, provider and model setup, themes, history) opens from the tray icon and is secondary. Design every feature for the overlay experience first.
+Buddy lives in the Windows tray. The voice shortcut records a question. The main window holds typed questions, streamed answers, history and settings. The floating panel is a drawing canvas for illustrated lessons and freehand marks. Open it from the tray or let a supported lesson reveal it beside the cursor while the editor keeps keyboard focus. The click-through desktop overlay carries the cursor ring, short captions and highlights anchored to real controls.
 
 ## Target
 - Windows PCs in general, not one machine. x64 only for v1 (Windows on ARM is out of scope).
@@ -29,7 +29,7 @@ MSc games programming student, comfortable in C++. Explain at that level.
 
 ## Architecture (proposed; challenge any part with concrete reasons and ask me before deviating)
 - Host: C++20 Win32 application, CMake + vcpkg in manifest mode, MSVC v143 toolset.
-- UI: a single web UI inside WebView2 for chat, settings, themes, and the visuals panel. Assets are bundled and served through virtual host mapping. JavaScript talks to C++ through WebView2 web messages. Reasons: one UI stack, themes are CSS variables, no Qt LGPL or size burden for wide distribution, and the visuals need a web view anyway.
+- UI: two bundled WebView2 pages sharing a theme and bridge, one for chat and settings and one for the drawing canvas. Assets are bundled and served through virtual host mapping. JavaScript talks to C++ through WebView2 web messages. Reasons: one UI stack, themes are CSS variables, no Qt LGPL or size burden for wide distribution, and the visuals need a web view anyway.
 - **All model and network calls are made by the C++ host, never by JavaScript in the web UI.** This avoids CORS problems with local servers and keeps the UI sandboxed. The web UI itself makes no network requests.
 - Screen overlay: a separate Win32 + Direct2D layered window. Topmost, click-through, non-activating, tool window. Call `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` so it never appears in the app's own screenshots. Re-assert topmost when the foreground window changes. Correct on high DPI and multiple monitors.
 - Capture: Windows Graphics Capture, with screenshots downscaled before sending to any model. Microphone: WASAPI. Hotkeys: RegisterHotKey. Element detection: UI Automation plus OCR (try Windows.Media.Ocr first).
@@ -45,14 +45,14 @@ MSc games programming student, comfortable in C++. Explain at that level.
 5. **On-screen drawing:** the model returns structured commands (arrow, circle, highlight, label, pulse), for example `{"type":"arrow","target":{"element_id":7},"label":"click here"}`. The model picks numbered element IDs detected by UIA and OCR instead of guessing pixels. Validate strictly and reject malformed commands without crashing.
 6. **Step-by-step guidance loop:** goal, observe (screenshot + UIA tree + OCR), plan ONE step, show it (highlight + short caption or voice), detect completion (UIA events, screenshot diff, or a "next" hotkey), repeat. Each step has `element_id`, `instruction`, `highlight`, `expect`, and `why`. Re-plan if the screen changes unexpectedly. Guide-only by default, with no automatic clicking.
 7. **Visuals:** diagrams, plots, algorithm animations, and interactive examples. Validate before showing, and auto-retry once on failure.
-8. **App profiles:** per-app window-title matching, a short knowledge base, and context layers in priority order: (1) app integration (a JetBrains plugin sending the current file, selection, and errors over localhost with a random auth token; Unreal Python/Remote Control), (2) UI Automation, (3) vision + OCR. Inspect what UIA actually exposes in each app before relying on it. Start with Rider.
+8. **App profiles:** Match the app by window title and use a short knowledge base. Prefer an available app integration, followed by UI Automation, then vision and OCR. Inspect what UI Automation exposes in each app. Start with Rider using pasted code and user-selected screen context. Direct JetBrains editor context is deferred under M5b. Unreal integration options include Python and Remote Control.
 9. **Themes:** design tokens only (bg, surface, text, accent, border, radius, fonts, plus separate overlay tokens) as CSS variables. Themes are JSON files in a themes folder. Ship light, dark, and high-contrast. Users can add their own. Validate theme files, accept token values only (no scripts or arbitrary CSS), and fall back to the default on error.
 10. **Privacy:** default to the selected window. Show the exact image and destination before sharing. Scope approval to the question being composed. Apply exclusions before capture and explain the wider scope when someone selects an entire monitor. Sensitive-field exclusion is best effort (D15). Keep telemetry off.
 
 ## Mentor experience to build
 
 - **Ask about this area.** Let the user mark a region within their selected window, by pointer or keyboard, and preview that crop. Keep the screen position of the crop so an answer can point back to the same place. Each press of Next can request one fresh observation.
-- **Draw while explaining.** Reveal one visual change with each spoken or captioned step. Start by moving an arrow when a pasted C++ snippet reassigns a pointer. For geometry lessons, show two arrows for a vector projection and rotate a wireframe cube to explain local and world axes. Use validated geometry and camera parameters. Project the vertices into the existing Direct2D overlay for the first 3D lesson. Keep the overlay click-through and put pause, replay and rotation controls in the panel. [DirectXMath projection](https://learn.microsoft.com/en-us/windows/win32/api/directxmath/nf-directxmath-xmvector3project)
+- **Draw while explaining.** Reveal one visual change with each spoken or captioned step. Start by moving an arrow when a pasted C++ snippet reassigns a pointer. For geometry lessons, show two arrows for a vector projection and rotate a wireframe cube to explain local and world axes. Use validated geometry and camera parameters. Project the vertices into the floating canvas for the first 3D lesson. Keep the overlay click-through and put pause, replay and rotation controls in the panel. [DirectXMath projection](https://learn.microsoft.com/en-us/windows/win32/api/directxmath/nf-directxmath-xmvector3project)
 - **Do a step for me.** Guidance remains the default. On an explicit request to act, show the intended action and target. Start with opening a known app and invoking a named button in the chosen window. The native host checks the target again, performs the supported action once, and observes the result before continuing. An ambiguous target returns control to the user. [Windows UI Automation Invoke pattern](https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-implementinginvoke)
 - **Speak naturally and yield immediately.** Identify the Kokoro voice that played. Let the user hear the same short lesson with each available voice. Give opening the panel and recording speech distinct controls. Keep hold-to-talk and toggle as explicit voice modes. Time the interval from releasing the key to the first audible word, and from interrupting to silence.
 - **Keep the lesson within reach.** The ring marks what Buddy is explaining over the editor. A workbench at the screen edge holds the current lesson, its replay controls, and the user's pinned notes and reference files. Let the user open it with the pointer or keyboard, pin it while working, and dismiss it back to the editor. Glance's edge workbench and file previews are the interaction reference. [Glance workbench](https://glancepc.com/en/)
@@ -74,11 +74,11 @@ Friendly, casual, approachable, and adaptive. Lead with direct, clear answers, p
 - M2: Local endpoint connector: discovery, model list, capability detection, streaming, and error/cold-start handling.
 - M3: Voice: push-to-talk, STT provider interface, bundled Kokoro narrator.
 - M4: Overlay window, screen capture with self-exclusion, drawing commands.
-- M5a: Locate controls and guide one step at a time. M5b adds Rider editor context. M5c adds user-requested desktop actions after targeting checks pass.
+- M5a: Locate controls and guide one step at a time. M5b (JetBrains editor-context plugin) is deferred. M5c adds user-requested desktop actions after targeting checks pass.
 - M6: Narrated 2D and 3D overlay lessons and a sandboxed visuals panel.
 - M7: Router with tiers, verification, escalation, and local logging.
 - M8: Theme UI and polish.
-- M9: Rider profile and plugin.
+- M9: App profiles and tutor behavior for Rider and Unreal.
 - M10: Installer and packaging.
 
 ## Working rules

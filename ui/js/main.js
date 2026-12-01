@@ -1,20 +1,17 @@
-// Entry point for the Buddy UI: wires the page to the host bridge.
-//
-// The same page runs in two windows: the main window, and the floating panel (?view=panel),
-// which shows the compact layout. Both receive every host message, so they stay in step.
-
+// Main conversation and settings window.
 import * as bridge from './bridge.js';
 import { ChatView } from './chat.js';
-import { applyTheme } from './theme.js';
+import { applyTheme, buildThemeChoices } from './theme.js';
+import './memory-diagram.js';
 
-const isPanel = new URLSearchParams(window.location.search).get('view') === 'panel';
-document.documentElement.dataset.view = isPanel ? 'panel' : 'main';
+document.documentElement.dataset.view = 'main';
 
 const $ = (id) => document.getElementById(id);
 
 const el = {
   modelBadge: $('model-badge'),
   themeSelect: $('theme-select'),
+  themePreviews: $('theme-previews'),
   overlayRingColor: $('overlay-ring-color'),
   overlayDotColor: $('overlay-dot-color'),
   overlayCaptionColor: $('overlay-caption-color'),
@@ -23,9 +20,6 @@ const el = {
   cancelVoice: $('cancel-voice-button'),
   settingsButton: $('settings-button'),
   settingsPanel: $('settings-panel'),
-  pin: $('pin-button'),
-  openMain: $('open-main-button'),
-  hide: $('hide-button'),
   banner: $('banner'),
   composer: $('composer'),
   input: $('composer-input'),
@@ -42,6 +36,10 @@ const el = {
   voiceModel: $('voice-model-input'),
   saveVoice: $('save-voice-button'),
   speechVoice: $('speech-voice-input'),
+  speechProvider: $('speech-provider'), kokoroOptions: $('kokoro-options'), elevenOptions: $('eleven-options'),
+  elevenKey: $('eleven-key'), saveElevenKey: $('save-eleven-key'), clearElevenKey: $('clear-eleven-key'),
+  elevenVoice: $('eleven-voice'), elevenList: $('eleven-list'), refreshVoices: $('load-eleven-voices'),
+  elevenListField: $('eleven-list-field'), elevenListStatus: $('eleven-list-status'),
   speechRate: $('speech-rate-input'),
   saveSpeech: $('save-speech-button'),
   speechLibrary: $('speech-library'),
@@ -78,15 +76,15 @@ const el = {
   versionLine: $('version-line'),
 };
 
-if (isPanel) el.input.placeholder = 'Ask Buddy';   // the long hint does not fit the compact layout
 
-const chat = new ChatView($('messages'), $('empty-hint'), () => send('window.open_main', { settings: false }));
+const chat = new ChatView($('messages'), $('empty-hint'));
 
 let state = null;            // the latest "app.state" payload from the host
 let busy = false;            // a reply is being streamed
 let activeRequest = null;
 let requestCounter = 0;
 let bannerTimer = 0;
+let voiceProgress = '';
 let lastHotkeyProblem = '';  // so the same hotkey warning is not repeated on every state update
 const sentHere = new Set();  // request ids this window sent (their user text is already shown)
 
@@ -113,13 +111,14 @@ function send(type, payload) {
 function setBusy(value) {
   busy = value;
   el.send.disabled = value;
+  el.send.hidden = value;
   el.stop.hidden = !value;
   el.newChat.disabled = value;
 }
 
 function nextRequestId() {
   requestCounter += 1;
-  return `r_${isPanel ? 'p' : 'm'}_${Date.now().toString(36)}_${requestCounter}`;
+  return `r_m_${Date.now().toString(36)}_${requestCounter}`;
 }
 
 function fillSelect(select, items, selectedId) {
@@ -155,33 +154,66 @@ function showProviderInForm(provider) {
 
 function autosizeInput() {
   el.input.style.height = 'auto';
-  el.input.style.height = `${Math.min(el.input.scrollHeight, isPanel ? 120 : 200)}px`;
+  el.input.style.height = `${Math.min(el.input.scrollHeight, 200)}px`;
 }
 
 function focusInput() {
   el.input.focus();
 }
 
+const tabs = Array.from($('settings-tabs').querySelectorAll('[role="tab"]'));
+const narrowSettings = window.matchMedia('(max-width: 580px)');
+function orientTabs() {
+  $('settings-tabs').setAttribute('aria-orientation', narrowSettings.matches ? 'horizontal' : 'vertical');
+}
+orientTabs();
+narrowSettings.addEventListener('change', orientTabs);
+
+function selectSettingsTab(selected) {
+  for (const tab of tabs) {
+    const active = tab === selected;
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+    $(tab.getAttribute('aria-controls')).hidden = !active;
+  }
+  selected.focus();
+}
+for (const [index, tab] of tabs.entries()) {
+  tab.addEventListener('click', () => selectSettingsTab(tab));
+  tab.addEventListener('keydown', (event) => {
+    const next = narrowSettings.matches ? 'ArrowRight' : 'ArrowDown';
+    const previous = narrowSettings.matches ? 'ArrowLeft' : 'ArrowUp';
+    const targets = { [next]: (index + 1) % tabs.length, [previous]: (index + tabs.length - 1) % tabs.length,
+      Home: 0, End: tabs.length - 1 };
+    if (!Object.hasOwn(targets, event.key)) return;
+    event.preventDefault();
+    selectSettingsTab(tabs[targets[event.key]]);
+  });
+}
+
 function openSettings(open) {
   el.settingsPanel.hidden = !open;
+  el.settingsPanel.inert = !open;
+  document.querySelector('.chat').inert = open;
   el.settingsButton.setAttribute('aria-expanded', String(open));
-  if (open) el.providerSelect.focus();
+  if (open) tabs.find((tab) => tab.tabIndex === 0).focus();
+  else el.settingsButton.focus();
 }
 
 function showHotkeyState(hotkey) {
   if (document.activeElement !== el.hotkey) el.hotkey.value = hotkey.active || hotkey.requested;
   if (hotkey.status === 'active') {
-    el.hotkeyStatus.textContent = `${hotkey.active} opens the panel and records your voice while you hold it.`;
+    el.hotkeyStatus.textContent = `${hotkey.active} records your voice while you hold it.`;
     // A warning about the shortcut that is still on screen no longer applies.
     if (lastHotkeyProblem !== '' && el.banner.textContent === lastHotkeyProblem) el.banner.hidden = true;
     lastHotkeyProblem = '';
     return;
   }
-  const working = hotkey.active ? '' : ' Voice and the panel have no working shortcut right now.';
+  const working = hotkey.active ? '' : ' Voice recording has no working shortcut right now.';
   const text = (hotkey.message || 'The shortcut is not registered.') + working;
   el.hotkeyStatus.textContent = text;
   // Tell the user once, prominently, in the main window.
-  if (!isPanel && text !== lastHotkeyProblem) {
+  if (text !== lastHotkeyProblem) {
     lastHotkeyProblem = text;
     showBanner(text, true);
   }
@@ -192,9 +224,26 @@ function voiceLabel(id) {
   return name[0].toUpperCase() + name.slice(1) + (id[0] === 'b' ? ' · UK' : ' · US');
 }
 
+let loadingElevenVoices = false;
+const elevenAccount = { provider: 'elevenlabs', base_url: 'https://api.elevenlabs.io' };
+
 function showSpeechOptions() {
   if (!state) return;
   const speech = state.speech;
+  const cloud = el.speechProvider.value === 'elevenlabs';
+  el.elevenOptions.hidden = !cloud;
+  el.kokoroOptions.hidden = cloud;
+  el.previewSpeech.disabled = el.speechProvider.value !== speech.provider ||
+    (cloud && (!speech.has_eleven_key || el.elevenVoice.value.trim() !== speech.eleven_voice));
+  if (cloud) {
+    el.refreshVoices.disabled = loadingElevenVoices || !speech.has_eleven_key;
+    el.clearElevenKey.disabled = !speech.has_eleven_key;
+    el.saveSpeech.disabled = Boolean(speech.downloading) || !speech.has_eleven_key || !el.elevenVoice.value.trim();
+    el.saveSpeech.textContent = 'Use ElevenLabs voice';
+    el.speechLibrary.textContent = (speech.has_eleven_key ? 'Key saved. ' : 'Save your key to get started. ') +
+      (speech.provider === 'elevenlabs' ? 'Active voice ID: ' + speech.eleven_voice : 'Kokoro is active.');
+    return;
+  }
   const voice = speech.voices.find((v) => v.id === el.speechVoice.value);
   const downloading = Boolean(speech.downloading);
   el.speechVoice.disabled = downloading;
@@ -211,13 +260,20 @@ bridge.on('app.state', (payload) => {
   const previousSpeech = state?.speech;
   const previousProvider = state ? el.providerSelect.value : null;
   state = payload;
+  el.cancelVoice.hidden = payload.muted && !voiceProgress;
 
   const theme = payload.themes.find((t) => t.id === payload.theme) || payload.themes[0];
-  if (!applyTheme(theme)) {
+  if ((firstState || document.documentElement.dataset.theme !== theme.id) && !applyTheme(theme)) {
     showBanner(`The theme "${theme.name}" has invalid values and was not applied.`);
     document.documentElement.dataset.theme = 'invalid';   // still reveal the page
   }
-  fillSelect(el.themeSelect, payload.themes.map((t) => ({ id: t.id, label: t.name })), theme.id);
+  if (firstState) {
+    fillSelect(el.themeSelect, payload.themes.map((t) => ({ id: t.id, label: t.name })), theme.id);
+    buildThemeChoices(el.themePreviews, payload.themes);
+  }
+  el.themeSelect.value = theme.id;
+  $('preview-theme-name').textContent = theme.name;
+  for (const input of el.themePreviews.querySelectorAll('input')) input.checked = input.value === theme.id;
   if (payload.overlay) {
     el.overlayRingColor.value = payload.overlay.ring;
     el.overlayDotColor.value = payload.overlay.dot;
@@ -229,6 +285,10 @@ bridge.on('app.state', (payload) => {
   };
   fill(el.voiceBaseUrl, payload.voice.base_url);
   fill(el.voiceModel, payload.voice.model);
+  if (!previousSpeech || previousSpeech.provider !== payload.speech.provider)
+    el.speechProvider.value = payload.speech.provider;
+  if (!previousSpeech || previousSpeech.eleven_voice !== payload.speech.eleven_voice)
+    el.elevenVoice.value = payload.speech.eleven_voice;
   const selectedVoice = previousSpeech && previousSpeech.voice === payload.speech.voice
     ? el.speechVoice.value : payload.speech.voice;
   fillSelect(el.speechVoice, payload.speech.voices.map((v) => ({
@@ -239,6 +299,7 @@ bridge.on('app.state', (payload) => {
 
   const active = providerById(payload.provider) || payload.providers[0];
   el.modelBadge.textContent = `${active.label} · ${active.model || 'no model'}`;
+  el.modelBadge.title = el.modelBadge.textContent;
 
   // Keep the provider the user is looking at in the form, if it still exists.
   const shown = providerById(previousProvider) || active;
@@ -251,8 +312,6 @@ bridge.on('app.state', (payload) => {
   el.captionsFirst.checked = payload.panel.captions_first;
   el.captureExclusions.value = payload.capture.exclusions.join('\n');
   el.capturePreview.checked = payload.capture.send_preview;
-  el.pin.setAttribute('aria-pressed', String(payload.panel.pinned));
-  el.pin.textContent = payload.panel.pinned ? 'Pinned' : 'Pin';
 
   el.versionLine.textContent = `Buddy ${payload.app_version}`;
   setBusy(payload.busy);
@@ -264,13 +323,38 @@ bridge.on('app.state', (payload) => {
 
 // Voice: "listening" and "transcribing" stay on screen for as long as they are true, and go
 // away when the round ends. An error stays until something else replaces it.
-let voiceProgress = '';
+const lessonView = $('pointer-lesson');
+const lessonButtons = Array.from(lessonView.querySelectorAll('[data-lesson]'));
+for (const button of lessonButtons) {
+  button.addEventListener('click', () => send('lesson.control', { action: button.dataset.lesson }));
+}
+bridge.on('lesson.state', ({ step, count, playing, caption }) => {
+  lessonView.hidden = !count;
+  $('lesson-position').textContent = 'Step ' + step + ' / ' + count;
+  $('lesson-sentence').textContent = caption;
+  for (const button of lessonButtons) {
+    const action = button.dataset.lesson;
+    button.disabled = (action === 'previous' && step <= 1) || (action === 'next' && step >= count) ||
+                      (action === 'pause' && !playing);
+  }
+});
+
+bridge.on('speech.cloud_voices', ({ voices, loading, error }) => {
+  loadingElevenVoices = loading;
+  fillSelect(el.elevenList, [{ id: '', label: 'Choose a voice' }, ...voices.map((v) => ({ id: v.id, label: v.name || v.id }))],
+    el.elevenVoice.value);
+  el.elevenListField.hidden = voices.length === 0;
+  el.elevenListStatus.textContent = error || (loading ? 'Loading account voices…' :
+    voices.length ? voices.length + ' voices available.' : 'You can paste a voice ID from ElevenLabs.');
+  showSpeechOptions();
+});
 bridge.on('speech.playback', ({ status }) => {
   el.speechPlayback.textContent = 'Last playback: ' + status;
 });
 bridge.on('voice.state', (payload) => {
   if (payload.state === 'listening' || payload.state === 'listening_toggle' ||
       payload.state === 'transcribing') {
+    el.cancelVoice.hidden = false;
     voiceProgress = payload.state === 'transcribing'
       ? 'Transcribing…'
       : payload.state === 'listening_toggle'
@@ -285,6 +369,7 @@ bridge.on('voice.state', (payload) => {
     el.banner.hidden = true;
   }
   voiceProgress = '';
+  el.cancelVoice.hidden = Boolean(state?.muted);
 });
 
 bridge.on('chat.history', (payload) => {
@@ -296,7 +381,7 @@ bridge.on('chat.history', (payload) => {
 });
 
 bridge.on('chat.started', (payload) => {
-  // A question asked in the other window appears here too.
+  // Spoken questions also appear in the conversation.
   if (!sentHere.has(payload.request_id)) chat.addUser(payload.text);
   sentHere.delete(payload.request_id);
   activeRequest = payload.request_id;
@@ -315,7 +400,7 @@ bridge.on('chat.done', (payload) => {
   if (payload.input_tokens !== null && payload.output_tokens !== null) {
     notes.push(`${payload.input_tokens} tokens in, ${payload.output_tokens} out`);
   }
-  chat.finish(payload.request_id, notes.join(' '), isPanel && payload.expand_available);
+  chat.finish(payload.request_id, notes.join(' '));
   activeRequest = null;
   setBusy(false);
 });
@@ -336,7 +421,7 @@ bridge.on('chat.cleared', () => {
 });
 
 bridge.on('host.error', (payload) => {
-  if (!isPanel || payload.code.startsWith('capture_')) showBanner(payload.message || payload.code);
+  showBanner(payload.message || payload.code);
   if (payload.code === 'local_test_failed') {
     el.localStatus.textContent = payload.message || payload.code;
   }
@@ -382,10 +467,13 @@ bridge.on('capture.used', (payload) => {
   if (approvedCaptureId === payload.capture_id) setCaptureReady('');
 });
 
-bridge.on('ui.focus_input', focusInput);
+bridge.on('ui.focus_input', () => {
+  if (!el.settingsPanel.hidden) openSettings(false);
+  focusInput();
+});
 
 bridge.on('ui.show_settings', () => {
-  if (!isPanel) openSettings(true);
+  openSettings(true);
 });
 
 // ---- user actions ----
@@ -431,20 +519,34 @@ el.stop.addEventListener('click', cancelReply);
 
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || event.isComposing) return;
-  if (isPanel) {
-    // In the panel Esc always means "get out of my way". A reply that is still streaming keeps
-    // going and is there when the panel comes back; Stop is the way to cancel it.
-    send('window.hide', {});
-  } else {
-    cancelReply();
+  if (el.captureDialog.open) return;
+  if (!el.settingsPanel.hidden) {
+    openSettings(false);
+    return;
   }
+  cancelReply();
 });
 
 el.newChat.addEventListener('click', () => {
+  if (!el.settingsPanel.hidden) openSettings(false);
   send('chat.clear', {});
   focusInput();
 });
 el.cancelVoice.addEventListener('click', () => send('voice.cancel', {}));
+$('open-panel-button').addEventListener('click', () => send('window.open_panel', {}));
+$('pointer-starter').addEventListener('click', () => {
+  const example = 'Walk me through this pointer:\n```cpp\nint score = 42;\nint* p = &score;\n*p = 64;\n```';
+  el.input.value = el.input.value ? el.input.value + '\n' + example : example;
+  autosizeInput();
+  focusInput();
+});
+$('screen-starter').addEventListener('click', () => {
+  $('capture-target-select').value = 'window';
+  el.captureButton.click();
+});
+el.themePreviews.addEventListener('change', (event) => {
+  if (event.target.matches('input:checked')) send('settings.set_theme', { theme: event.target.value });
+});
 
 el.themeSelect.addEventListener('change', () => {
   send('settings.set_theme', { theme: el.themeSelect.value });
@@ -498,7 +600,23 @@ el.saveVoice.addEventListener('click', () => {
   send('settings.set_voice', { base_url, model });
 });
 el.speechVoice.addEventListener('change', showSpeechOptions);
+el.speechProvider.addEventListener('change', showSpeechOptions);
+el.elevenVoice.addEventListener('input', showSpeechOptions);
+el.elevenList.addEventListener('change', () => {
+  if (el.elevenList.value) el.elevenVoice.value = el.elevenList.value;
+  showSpeechOptions();
+});
+el.saveElevenKey.addEventListener('click', () => {
+  const key = el.elevenKey.value.trim();
+  if (key && send('settings.set_api_key', { ...elevenAccount, key })) el.elevenKey.value = '';
+});
+el.clearElevenKey.addEventListener('click', () => send('settings.clear_api_key', elevenAccount));
+el.refreshVoices.addEventListener('click', () => send('settings.list_eleven_voices', {}));
 el.saveSpeech.addEventListener('click', () => {
+  if (el.speechProvider.value === 'elevenlabs') {
+    send('settings.set_eleven_voice', { voice: el.elevenVoice.value.trim() });
+    return;
+  }
   const rate = Math.max(-10, Math.min(10, Number.parseInt(el.speechRate.value, 10) || 0));
   send('settings.set_speech', { voice: el.speechVoice.value, rate });
 });
@@ -599,14 +717,6 @@ el.overlayDemo.addEventListener('click', () => overlayDebug('demo'));
 el.overlayIndicator.addEventListener('click', () => overlayDebug('indicator'));
 el.overlayClear.addEventListener('click', () => overlayDebug('clear'));
 el.overlayCaptionButton.addEventListener('click', () => overlayDebug('caption', el.overlayCaption.value));
-
-el.pin.addEventListener('click', () => {
-  sendPanelOptions(el.pin.getAttribute('aria-pressed') !== 'true');
-  focusInput();
-});
-
-el.openMain.addEventListener('click', () => send('window.open_main', { settings: false }));
-el.hide.addEventListener('click', () => send('window.hide', {}));
 
 // ---- diagnostics: script errors and CSP violations go to the host's local log ----
 

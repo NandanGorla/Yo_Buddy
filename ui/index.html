@@ -19,27 +19,17 @@
   <link rel="stylesheet" href="css/app.css">
   <script type="module" src="js/main.js"></script>
 </head>
-<!--
-  This one page is shown in two windows. The main window loads it as-is. The floating panel
-  loads it with ?view=panel, which js/main.js turns into data-view="panel" on <html>; the
-  stylesheet then switches to the compact layout. Elements marked "panel-only" or "main-only"
-  appear in one of the two.
--->
 <body>
   <header class="topbar">
-    <h1 class="brand">Buddy</h1>
+    <h1 class="brand"><span class="brand-mark" aria-hidden="true"></span>Buddy</h1>
     <span class="model-badge" id="model-badge" title="The model that answers your next message">No model</span>
     <span class="topbar-spacer"></span>
     <label class="field-inline main-only">
       <span>Theme</span>
       <select id="theme-select" aria-label="Theme"></select>
     </label>
-    <button type="button" class="btn" id="new-chat-button">New chat</button>
-    <button type="button" class="btn" id="cancel-voice-button">Cancel voice</button>
+    <button type="button" class="btn" id="new-chat-button" aria-label="New chat" title="New chat"><span aria-hidden="true">＋</span><span class="main-only"> New chat</span></button>
     <button type="button" class="btn main-only" id="settings-button" aria-expanded="false" aria-controls="settings-panel">Settings</button>
-    <button type="button" class="btn panel-only" id="pin-button" aria-pressed="false" title="Keep the panel open when you click elsewhere">Pin</button>
-    <button type="button" class="btn panel-only" id="open-main-button" title="Open the full Buddy window">Open</button>
-    <button type="button" class="btn panel-only" id="hide-button" title="Hide (Esc)">Hide</button>
   </header>
 
   <div class="banner" id="banner" role="status" hidden></div>
@@ -47,20 +37,49 @@
   <main class="layout">
     <section class="chat" aria-label="Conversation">
       <div class="messages" id="messages" aria-live="polite">
-        <p class="empty-hint" id="empty-hint">Ask a question to get started.</p>
+        <div class="empty-hint" id="empty-hint">
+          <div class="home-intro">
+            <h2>Explain my screen</h2>
+            <p>Bring the window you were using into the conversation.</p>
+            <button type="button" class="btn" id="screen-starter">Preview window capture <span aria-hidden="true">↗</span></button>
+          </div>
+          <div class="example-sheet">
+            <div class="example-copy"><p class="example-label">Example walkthrough</p><h3>Inside a pointer</h3>
+            <code>int* p = &amp;score;</code>
+            <button type="button" class="sheet-action" id="pointer-starter">Try this example <span aria-hidden="true">→</span></button></div>
+            <memory-diagram role="img" aria-label="Pointer p refers to score, which holds 42"></memory-diagram>
+          </div>
+        </div>
       </div>
+      <section id="pointer-lesson" class="lesson" aria-label="Pointer walkthrough" hidden>
+        <div class="lesson-sheet">
+          <div class="lesson-heading"><h2>Pointer walkthrough</h2><span id="lesson-position"></span></div>
+          <p id="lesson-sentence" role="status"></p>
+        </div>
+        <div class="lesson-tools">
+          <button class="btn" type="button" data-lesson="previous" aria-label="Previous step" title="Previous step">←</button>
+          <button class="btn" type="button" data-lesson="replay">Replay</button>
+          <button class="btn" type="button" data-lesson="pause">Pause</button>
+          <button class="btn" type="button" data-lesson="next">Next <span aria-hidden="true">→</span></button>
+          <button class="btn quiet" type="button" data-lesson="dismiss">Dismiss</button>
+        </div>
+      </section>
       <form class="composer" id="composer">
-        <textarea id="composer-input" rows="2" placeholder="Message Buddy. Enter sends, Shift+Enter adds a line."
-                  aria-label="Message" maxlength="100000"></textarea>
-        <div class="capture-controls">
+        <textarea id="composer-input" rows="1" placeholder="Ask Buddy a question…"
+                  aria-label="Message" aria-describedby="composer-shortcut" maxlength="100000"></textarea>
+        <div class="composer-tools"><div class="capture-controls">
           <select id="capture-target-select" aria-label="Screenshot target">
             <option value="window" selected>Window</option>
             <option value="monitor">Entire screen (includes other windows)</option>
           </select>
           <button type="button" class="btn" id="capture-button" title="Capture and review a screenshot">Capture</button>
         </div>
+        <button type="button" class="btn quiet" id="cancel-voice-button" title="Stop recording or narration">Cancel voice</button>
+        <span class="topbar-spacer"></span>
+        <span class="shortcut" id="composer-shortcut">Enter to send · Shift+Enter for a new line</span>
         <button type="submit" class="btn btn-primary" id="send-button">Send</button>
         <button type="button" class="btn" id="stop-button" hidden>Stop</button>
+        </div>
       </form>
       <div class="capture-ready" id="capture-ready" role="status" hidden>
         <span>Screenshot attached to this draft.</span>
@@ -68,8 +87,20 @@
       </div>
     </section>
 
-    <aside class="settings main-only" id="settings-panel" aria-label="Settings" hidden>
-      <h2>Settings</h2>
+    <aside class="settings main-only" id="settings-panel" aria-label="Settings" hidden inert>
+      <div class="settings-nav">
+        <h2>Settings</h2>
+        <div role="tablist" aria-label="Settings categories" aria-orientation="vertical" id="settings-tabs">
+          <button type="button" role="tab" id="tab-model" aria-controls="page-model" aria-selected="true">Chat model</button>
+          <button type="button" role="tab" id="tab-voice" aria-controls="page-voice" aria-selected="false" tabindex="-1">Voice</button>
+          <button type="button" role="tab" id="tab-appearance" aria-controls="page-appearance" aria-selected="false" tabindex="-1">Appearance</button>
+          <button type="button" role="tab" id="tab-panel" aria-controls="page-panel" aria-selected="false" tabindex="-1">Drawing canvas</button>
+          <button type="button" role="tab" id="tab-capture" aria-controls="page-capture" aria-selected="false" tabindex="-1">Capture</button>
+        </div>
+        <p class="hint" id="version-line"></p>
+      </div>
+      <section class="settings-page" role="tabpanel" id="page-model" aria-labelledby="tab-model">
+      <h2>Chat model</h2>
 
       <label class="field">
         <span>Provider</span>
@@ -92,6 +123,17 @@
       </div>
       <p class="hint" id="local-status">Select Local server, enter its localhost URL and model, then save.</p>
 
+      <h3>API key</h3>
+      <p class="hint" id="key-status">No key stored.</p>
+      <label class="field"><span>New key</span><input type="password" id="api-key-input" spellcheck="false" autocomplete="off"></label>
+      <div class="row">
+        <button type="button" class="btn btn-primary" id="save-key-button">Save key</button>
+        <button type="button" class="btn" id="clear-key-button">Remove key</button>
+      </div>
+      <p class="hint">Keys are stored in Windows Credential Manager.</p>
+      </section>
+      <section class="settings-page" role="tabpanel" id="page-voice" aria-labelledby="tab-voice" hidden>
+      <h2>Voice</h2>
       <h3>Voice input</h3>
       <label class="field">
         <span>Transcription server URL (on this PC)</span>
@@ -107,6 +149,11 @@
 
       <h3>Speech output</h3>
       <label class="field">
+        <span>Narrator</span>
+        <select id="speech-provider"><option value="kokoro">Kokoro (on this PC)</option><option value="elevenlabs">ElevenLabs (online)</option></select>
+      </label>
+      <div id="kokoro-options" class="speech-options">
+      <label class="field">
         <span>Kokoro voice</span>
         <select id="speech-voice-input"></select>
       </label>
@@ -114,6 +161,19 @@
         <span>Speaking rate (0 is normal)</span>
         <input type="number" id="speech-rate-input" min="-10" max="10" step="1">
       </label>
+      </div>
+      <div id="eleven-options" class="speech-options" hidden>
+        <p class="hint">ElevenLabs receives the text Buddy reads aloud. Previews and narration use your ElevenLabs credits.</p>
+        <label class="field"><span>ElevenLabs API key</span><input id="eleven-key" type="password" autocomplete="off" maxlength="512"></label>
+        <div class="row">
+          <button type="button" class="btn" id="save-eleven-key">Save key and load voices</button>
+          <button type="button" class="btn" id="clear-eleven-key">Remove key</button>
+        </div>
+        <button type="button" class="btn" id="load-eleven-voices">Refresh account voices</button>
+        <label class="field" id="eleven-list-field" hidden><span>Account voices</span><select id="eleven-list"></select></label>
+        <label class="field"><span>ElevenLabs voice ID</span><input id="eleven-voice" maxlength="128" spellcheck="false" placeholder="Choose a voice or paste its ID"></label>
+        <p class="hint" id="eleven-list-status" role="status"></p>
+      </div>
       <div class="row">
         <button type="button" class="btn btn-primary" id="save-speech-button">Use voice</button>
         <button type="button" class="btn" id="preview-speech-button">Preview saved voice</button>
@@ -121,19 +181,10 @@
       <p class="hint" id="speech-library" role="status">Heart comes with Buddy. Additional voices download once and work offline.</p>
       <p class="hint" id="speech-playback" role="status"></p>
 
-      <h3>API key</h3>
-      <p class="hint" id="key-status">No key stored.</p>
-      <label class="field">
-        <span>New key</span>
-        <input type="password" id="api-key-input" spellcheck="false" autocomplete="off">
-      </label>
-      <div class="row">
-        <button type="button" class="btn btn-primary" id="save-key-button">Save key</button>
-        <button type="button" class="btn" id="clear-key-button">Remove key</button>
-      </div>
-      <p class="hint">Keys are stored in Windows Credential Manager. Buddy never writes them to a file and never shows them again.</p>
-
-      <h3>Floating panel</h3>
+      </section>
+      <section class="settings-page" role="tabpanel" id="page-panel" aria-labelledby="tab-panel" hidden>
+      <h2>Drawing canvas</h2>
+      <button type="button" class="btn" id="open-panel-button">Open drawing canvas</button>
       <label class="field">
         <span>Voice shortcut</span>
         <input type="text" id="hotkey-input" spellcheck="false" autocomplete="off" placeholder="Alt+Shift+Space">
@@ -152,11 +203,18 @@
       </label>
       <label class="check">
         <input type="checkbox" id="captions-first-checkbox">
-        <span>Captions first: hide the panel for short replies (off keeps replies in the panel)</span>
+        <span>Show short typed replies as desktop captions</span>
       </label>
       <p class="hint">Esc always hides the panel and returns to the app you were in.</p>
 
-      <h3>Appearance</h3>
+      </section>
+      <section class="settings-page" role="tabpanel" id="page-appearance" aria-labelledby="tab-appearance" hidden>
+      <h2>Appearance</h2>
+      <div class="appearance-sample"><div><p class="example-label">Lesson preview</p><h3 id="preview-theme-name">Graphite</h3></div>
+      <memory-diagram role="img" aria-label="Sample pointer and value in the selected theme"></memory-diagram></div>
+      <fieldset class="theme-field"><legend>Color theme</legend><div class="theme-grid" id="theme-previews"></div></fieldset>
+      <h3>Cursor and captions</h3>
+      <div class="overlay-colors">
       <label class="field">
         <span>Ring color</span>
         <input type="color" id="overlay-ring-color" value="#ffb000">
@@ -170,8 +228,12 @@
         <input type="color" id="overlay-caption-color" value="#ffffff">
       </label>
       <button type="button" class="btn btn-primary" id="save-overlay-colors-button">Save overlay colors</button>
+      </div>
 
-      <h3>Capture privacy</h3>
+      </section>
+      <section class="settings-page" role="tabpanel" id="page-capture" aria-labelledby="tab-capture" hidden>
+      <h2>Capture</h2>
+      <h3>Privacy</h3>
       <label class="field">
         <span>Excluded app or window names (one per line)</span>
         <textarea id="capture-exclusions" rows="4" maxlength="8192"
@@ -199,7 +261,7 @@
       <button type="button" class="btn" id="overlay-caption-button">Show caption</button>
       <p class="hint">Show Buddy keeps the ring beside the pointer until you choose Clear.</p>
 
-      <p class="hint" id="version-line"></p>
+      </section>
     </aside>
   </main>
   <dialog class="capture-dialog" id="capture-dialog" aria-labelledby="capture-dialog-title">

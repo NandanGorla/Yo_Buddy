@@ -28,6 +28,7 @@ public:
     void set_listening(bool listening);
     void set_caption(std::wstring text, DWORD duration_ms = 5000);
     void set_palette(std::string ring, std::string dot, std::string caption);
+    void set_theme(const theme::Theme& theme);
     HWND hwnd() const { return hwnd_; }
 
 private:
@@ -65,6 +66,7 @@ private:
     Microsoft::WRL::ComPtr<ID2D1Factory> factory_;
     Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> render_target_;
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush_, ring_brush_, dot_brush_, text_brush_;
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> backdrop_brush_, label_brush_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> text_format_;
     bool paint_error_logged_ = false;
 };

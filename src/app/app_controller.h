@@ -17,6 +17,7 @@
 #include "core/credentials.h"
 #include "core/hotkey.h"
 #include "core/protocol.h"
+#include "core/pointer_lesson.h"
 #include "core/settings.h"
 #include "core/theme.h"
 #include "providers/http.h"
@@ -55,11 +56,19 @@ public:
         hotkey::IRegistrar* hotkeys = nullptr;                // registers the global hotkey
         std::function<void(ViewId)> hide_window;              // hide the window a message came from
         std::function<void(bool show_settings)> open_main;    // bring up the main window
+        std::function<void()> open_panel;
+        std::function<void()> reveal_drawing;
         std::function<void(const protocol::OverlayDebug&)> overlay_debug;
         std::function<HWND(ViewId)> capture_foreground_window;
         std::function<capture::FrameResult(const capture::TargetResult&, int, std::stop_token)> capture_frame = capture::capture_one;
 
         // Voice (M3). Optional as well.
+        std::function<void(std::vector<overlay::Command>)> draw_lesson;
+        // The next caption lets the local narrator synthesize one step ahead.
+        std::function<void(std::string, std::string, std::function<void(bool)>)> narrate_lesson;
+        std::function<void()> prepare_local_speech;
+        std::function<void()> stop_speech;
+        std::function<void()> clear_cloud_audio;
         std::function<void(std::string text)> speak;          // read a finished reply aloud
         std::function<void(std::string text)> show_caption;   // short overlay caption; empty hides nothing
         std::function<void()> cancel_voice;                   // stop recording, transcription and speech
@@ -71,8 +80,7 @@ public:
     AppController(const AppController&) = delete;
     AppController& operator=(const AppController&) = delete;
 
-    // Entry point for everything the web UI posts. Replies go to every open window, so the
-    // main window and the floating panel always show the same state.
+    // Both views share lesson state. Conversation messages go to the main window.
     void handle_ui_message(std::string_view json_text, ViewId source = ViewId::Main);
 
     // --- companion shell ---
@@ -91,6 +99,7 @@ public:
     void set_panel_pinned(bool pinned);
     void set_muted(bool muted);
     void report_playback(std::string status);
+    void pause_lesson();
     // Sends transcribed speech as a chat message, as if it had been typed. When it cannot be
     // sent (a reply is still running, no model chosen, ...) the reason goes out as a voice.state
     // error, because no window sent the request and so none would show a chat.error for it.
@@ -113,12 +122,16 @@ private:
     void on_message(const protocol::ChatSend&);
     void on_message(const protocol::ChatCancel&);
     void on_message(const protocol::ChatClear&);
+    void on_message(const protocol::LessonControl&);
     void on_message(const protocol::VoiceCancel&);
     void on_message(const protocol::SetTheme&);
     void on_message(const protocol::SetOverlayPalette&);
     void on_message(const protocol::SetProvider&);
     void on_message(const protocol::SetVoice&);
     void on_message(const protocol::SetSpeech&);
+    void on_message(const protocol::SetElevenVoice&);
+    void on_message(const protocol::ListElevenVoices&);
+    void invalidate_cloud_account();
     void on_message(const protocol::SetApiKey&);
     void on_message(const protocol::ClearApiKey&);
     void on_message(const protocol::UiLog&);
@@ -128,6 +141,7 @@ private:
     void on_message(const protocol::OverlayDebug&);
     void on_message(const protocol::WindowHide&);
     void on_message(const protocol::OpenMain&);
+    void on_message(const protocol::OpenPanel&);
     void on_message(const protocol::LocalTestModel&);
     void on_message(const protocol::CaptureRequest&);
     void on_message(const protocol::CaptureResolve&);
@@ -136,6 +150,9 @@ private:
     void on_message(const protocol::GuidanceStop&);
 
     void send_history() const;
+    void show_lesson_step();
+    void dismiss_lesson();
+    std::string lesson_state() const;
 
     struct ChatRefusal {
         std::string code;      // a chat.error code
@@ -156,6 +173,12 @@ private:
     theme::ThemeSet themes_;
 
     std::vector<ChatMessage> conversation_;   // user and assistant turns, oldest first
+    lesson::Steps lesson_steps_;
+    lesson::Steps pending_lesson_;
+    bool allow_model_example_ = false;
+    std::size_t lesson_index_ = 0;
+    std::uint64_t lesson_generation_ = 0;
+    bool lesson_playing_ = false;
     std::string active_request_;
     std::string reply_so_far_;
     std::string active_model_;
@@ -163,6 +186,8 @@ private:
     std::vector<std::string> installed_voices_;
     std::string downloading_voice_;
     std::jthread voice_download_;
+    std::jthread cloud_catalog_worker_;
+    std::uint64_t cloud_account_generation_ = 0;
     struct CaptureConsent {
         std::string id;
         ImageInput image;
@@ -173,7 +198,6 @@ private:
     std::optional<ViewId> capturing_view_;
     std::jthread capture_worker_;
     std::uint64_t next_capture_id_ = 1;
-    ViewId active_source_ = ViewId::Main;
     bool active_voice_request_ = false;
     bool busy_ = false;
     std::uint64_t next_voice_request_ = 1;   // numbers the request ids of spoken questions

@@ -15,6 +15,7 @@
 #include "core/text.h"
 #include "core/url.h"
 #include "providers/anthropic.h"
+#include "providers/elevenlabs.h"
 #include "providers/openai_compat.h"
 #include "platform/capture_target.h"
 #include "platform/screen_capture.h"
@@ -58,6 +59,9 @@ AppController::~AppController() { shutdown(); }
 void AppController::shutdown() {
     release_hotkey();
     alive_->store(false);
+    if (cloud_catalog_worker_.joinable()) { cloud_catalog_worker_.request_stop(); cloud_catalog_worker_.join(); }
+    if (lesson_playing_ && deps_.stop_speech) deps_.stop_speech();
+    lesson_playing_ = false;
     if (voice_download_.joinable()) { voice_download_.request_stop(); voice_download_.join(); }
     if (capture_worker_.joinable()) {
         capture_worker_.request_stop();
@@ -77,6 +81,7 @@ static std::string key_name(std::string_view provider_id, const url::BaseUrl& en
 }
 
 std::optional<std::string> AppController::editable_key_name(std::string_view provider_id, std::string_view displayed_url) {
+    if (provider_id == "elevenlabs" && displayed_url == elevenlabs::origin) return elevenlabs::credential;
     const auto* provider = settings_.find(provider_id);
     if (!provider) {
         send(protocol::host_error("unknown_provider", "That provider is not available."));
@@ -147,6 +152,8 @@ void AppController::send_state() const {
                                 {"model", settings_.voice_model}}},
                               {"speech",
                                {{"voice", settings_.speech_voice}, {"rate", settings_.speech_rate},
+                                {"provider", settings_.speech_provider}, {"eleven_voice", settings_.eleven_voice},
+                                {"has_eleven_key", deps_.credentials && deps_.credentials->get(elevenlabs::credential).has_value()},
                                 {"voices", std::move(voices)}, {"downloading", downloading_voice_}}},
                               {"overlay",
                                {{"ring", settings_.overlay_ring_color},
@@ -172,7 +179,8 @@ void AppController::handle_ui_message(std::string_view json_text, ViewId source)
 void AppController::on_message(const protocol::AppReady&) {
     clear_capture(current_source_);  // A reloaded page has a new composer.
     send_state();
-    send_history();   // a window that has just loaded needs the conversation so far
+    if (current_source_ == ViewId::Main) send_history();
+    if (!lesson_steps_.empty()) send_to_view(current_source_, lesson_state());
     if (!last_playback_.empty()) send_to_view(current_source_, protocol::speech_playback(last_playback_));
 }
 
@@ -182,6 +190,7 @@ void AppController::report_playback(std::string status) {
 }
 
 void AppController::on_message(const protocol::VoiceCancel&) {
+    pause_lesson();
     if (deps_.cancel_voice) deps_.cancel_voice();
 }
 
@@ -297,7 +306,7 @@ void AppController::send_history() const {
     }
     // While a reply is streaming, the newest user message is the one being answered and
     // `partial` is the reply text received so far.
-    send(protocol::chat_history(std::move(messages), busy_ ? active_request_ : std::string(), active_model_,
+    send_to_view(ViewId::Main, protocol::chat_history(std::move(messages), busy_ ? active_request_ : std::string(), active_model_,
                                 busy_ ? reply_so_far_ : std::string()));
 }
 
@@ -341,6 +350,7 @@ void AppController::set_panel_pinned(bool pinned) {
 
 void AppController::set_muted(bool muted) {
     if (settings_.muted == muted) return;
+    if (muted) pause_lesson();
     settings_.muted = muted;
     save_settings();
     send_state();
@@ -392,6 +402,7 @@ void AppController::on_message(const protocol::SetCapturePolicy& m) {
 }
 
 void AppController::on_message(const protocol::OverlayDebug& m) {
+    if (m.action != "indicator") dismiss_lesson();
     log::info("overlay.debug received action=" + m.action);
     if (m.action == "caption" && !settings_.muted && deps_.speak && !m.caption.empty()) {
         deps_.speak(caption::for_speech(m.caption));
@@ -409,6 +420,10 @@ void AppController::on_message(const protocol::WindowHide&) {
 
 void AppController::on_message(const protocol::OpenMain& m) {
     if (deps_.open_main) deps_.open_main(m.settings);
+}
+
+void AppController::on_message(const protocol::OpenPanel&) {
+    if (deps_.open_panel) deps_.open_panel();
 }
 
 void AppController::on_message(const protocol::LocalTestModel& m) {
@@ -518,6 +533,11 @@ void AppController::on_message(const protocol::SetSpeech& m) {
     auto select = [this, m] {
         if (std::find(installed_voices_.begin(), installed_voices_.end(), m.voice) == installed_voices_.end())
             installed_voices_.push_back(m.voice);
+        if (settings_.speech_provider != "kokoro" || settings_.speech_voice != m.voice || settings_.speech_rate != m.rate) {
+            pause_lesson();
+            if (deps_.stop_speech) deps_.stop_speech();
+        }
+        settings_.speech_provider = "kokoro";
         settings_.speech_voice = m.voice;
         settings_.speech_rate = m.rate;
         save_settings();
@@ -543,6 +563,52 @@ void AppController::on_message(const protocol::SetSpeech& m) {
     });
 }
 
+void AppController::on_message(const protocol::SetElevenVoice& m) {
+    if (!downloading_voice_.empty()) {
+        send(protocol::host_error("voice_busy", "Wait for the current voice download to finish."));
+        return;
+    }
+    if (!deps_.credentials || !deps_.credentials->get(elevenlabs::credential)) {
+        send(protocol::host_error("missing_key", "Save an ElevenLabs API key first."));
+        return;
+    }
+    pause_lesson();
+    if (deps_.stop_speech) deps_.stop_speech();
+    settings_.speech_provider = "elevenlabs";
+    settings_.eleven_voice = m.voice;
+    save_settings();
+    send_state();
+}
+
+void AppController::invalidate_cloud_account() {
+    ++cloud_account_generation_;
+    if (cloud_catalog_worker_.joinable()) cloud_catalog_worker_.request_stop();
+    if (settings_.speech_provider == "elevenlabs") pause_lesson();
+    if (deps_.clear_cloud_audio) deps_.clear_cloud_audio();
+    send(protocol::make_message("speech.cloud_voices", {{"voices", json::array()}, {"loading", false}, {"error", ""}}));
+}
+
+void AppController::on_message(const protocol::ListElevenVoices&) {
+    auto key = deps_.credentials ? deps_.credentials->get(elevenlabs::credential) : std::nullopt;
+    if (!key || !deps_.transport || !deps_.run_on_ui) {
+        send(protocol::host_error("missing_key", "Save an ElevenLabs API key to load its voices."));
+        return;
+    }
+    const auto generation = ++cloud_account_generation_;
+    if (cloud_catalog_worker_.joinable()) cloud_catalog_worker_.request_stop();
+    send(protocol::make_message("speech.cloud_voices", {{"voices", json::array()}, {"loading", true}, {"error", ""}}));
+    cloud_catalog_worker_ = std::jthread([this, alive = alive_, generation, key = std::move(*key)](std::stop_token stop) {
+        auto result = elevenlabs::list_voices(*deps_.transport, key, stop);
+        if (stop.stop_requested()) return;
+        deps_.run_on_ui([this, alive, generation, result = std::move(result)] {
+            if (!alive->load() || cloud_account_generation_ != generation) return;
+            json voices = json::array();
+            for (const auto& v : result.voices) voices.push_back({{"id", v.id}, {"name", v.name}});
+            send(protocol::make_message("speech.cloud_voices", {{"voices", std::move(voices)}, {"loading", false}, {"error", result.error}}));
+        });
+    });
+}
+
 void AppController::on_message(const protocol::SetApiKey& m) {
     const auto name = editable_key_name(m.provider, m.base_url);
     if (!name) return;
@@ -551,7 +617,9 @@ void AppController::on_message(const protocol::SetApiKey& m) {
         return;
     }
     log::info("stored an API key for " + m.provider);
+    if (m.provider == "elevenlabs") invalidate_cloud_account();
     send_state();
+    if (m.provider == "elevenlabs") on_message(protocol::ListElevenVoices{});
 }
 
 void AppController::on_message(const protocol::ClearApiKey& m) {
@@ -562,7 +630,86 @@ void AppController::on_message(const protocol::ClearApiKey& m) {
         return;
     }
     log::info("removed the API key for " + m.provider);
+    if (m.provider == "elevenlabs") {
+        invalidate_cloud_account();
+        settings_.speech_provider = "kokoro";
+        settings_.eleven_voice.clear();
+        save_settings();
+    }
     send_state();
+}
+
+std::string AppController::lesson_state() const {
+    const bool active = !lesson_steps_.empty();
+    json focus = nullptr;
+    if (active) {
+        const auto& memory = lesson_steps_[lesson_index_].memory;
+        for (const auto& cell : memory.cells) {
+            if (cell.name == memory.target) {
+                focus = {{"pointer", memory.pointer}, {"target", cell.name}, {"value", cell.value}};
+                break;
+            }
+        }
+    }
+    return protocol::make_message("lesson.state", {{"step", active ? lesson_index_ + 1 : 0},
+        {"count", lesson_steps_.size()}, {"playing", lesson_playing_},
+        {"caption", active ? lesson_steps_[lesson_index_].caption : ""}, {"focus", focus}});
+}
+
+void AppController::pause_lesson() {
+    ++lesson_generation_; // Invalidate completions already posted from the audio worker.
+    if (!lesson_playing_) return;
+    lesson_playing_ = false;
+    if (deps_.stop_speech) deps_.stop_speech();
+    send(lesson_state());
+}
+
+void AppController::dismiss_lesson() {
+    pending_lesson_.clear();
+    allow_model_example_ = false;
+    if (lesson_steps_.empty()) return;
+    pause_lesson();
+    lesson_steps_.clear();
+    if (deps_.draw_lesson) deps_.draw_lesson({});
+    if (deps_.show_caption) deps_.show_caption({});
+    send(lesson_state());
+}
+
+void AppController::show_lesson_step() {
+    pause_lesson();
+    const auto& step = lesson_steps_[lesson_index_];
+    if (deps_.draw_lesson) deps_.draw_lesson(lesson::draw_pointer(step.memory));
+    if (deps_.show_caption) deps_.show_caption(step.caption);
+    lesson_playing_ = !settings_.muted && static_cast<bool>(deps_.narrate_lesson);
+    send(lesson_state());
+    if (!lesson_playing_) return;
+    const auto next = lesson_index_ + 1;
+    deps_.narrate_lesson(step.caption, next < lesson_steps_.size() ? lesson_steps_[next].caption : "",
+                         [this, alive = alive_, post = deps_.run_on_ui,
+                                       generation = lesson_generation_](bool played) {
+        post([this, alive, generation, played] {
+            if (!alive->load() || generation != lesson_generation_ || !lesson_playing_) return;
+            lesson_playing_ = false;
+            if (played && lesson_index_ + 1 < lesson_steps_.size()) {
+                ++lesson_index_;
+                show_lesson_step();
+            } else send(lesson_state());
+        });
+    });
+}
+
+void AppController::on_message(const protocol::LessonControl& m) {
+    if (m.action == "dismiss") { dismiss_lesson(); return; }
+    if (lesson_steps_.empty() || busy_) return;
+    if (m.action == "pause") { pause_lesson(); return; }
+    if (m.action == "next") {
+        if (lesson_index_ + 1 == lesson_steps_.size()) return;
+        ++lesson_index_;
+    } else if (m.action == "previous") {
+        if (!lesson_index_) return;
+        --lesson_index_;
+    }
+    show_lesson_step();
 }
 
 void AppController::on_message(const protocol::ChatClear&) {
@@ -572,8 +719,9 @@ void AppController::on_message(const protocol::ChatClear&) {
     }
     clear_capture(ViewId::Main);
     clear_capture(ViewId::Panel);
+    dismiss_lesson();
     conversation_.clear();
-    send(protocol::chat_cleared());
+    send_to_view(ViewId::Main, protocol::chat_cleared());
 }
 
 void AppController::on_message(const protocol::ChatCancel& m) {
@@ -582,7 +730,7 @@ void AppController::on_message(const protocol::ChatCancel& m) {
 
 void AppController::on_message(const protocol::ChatSend& m) {
     if (const auto refusal = begin_chat(m.request_id, m.text, current_source_, false, m.capture_id)) {
-        send(protocol::chat_error(m.request_id, refusal->code, refusal->message));
+        send_to_view(ViewId::Main, protocol::chat_error(m.request_id, refusal->code, refusal->message));
     }
 }
 
@@ -614,19 +762,37 @@ std::optional<AppController::ChatRefusal> AppController::begin_chat(const std::s
     if (!capture_id.empty() && (!capture || !capture->approved || capture->id != capture_id)) {
         return ChatRefusal{"capture_stale", "Review the screenshot for this message again."};
     }
+    pause_lesson();
+    if (!settings_.muted && settings_.speech_provider == "kokoro" && deps_.prepare_local_speech)
+        deps_.prepare_local_speech();
+    pending_lesson_ = capture_id.empty()
+        ? lesson::prepare_pointer(text, lesson_steps_.empty() ? nullptr : &lesson_steps_.back().memory)
+        : lesson::Steps{};
+    allow_model_example_ = capture_id.empty() && pending_lesson_.empty() && lesson::may_illustrate_answer(text);
     conversation_.push_back({Role::User, text});
     busy_ = true;
-    active_source_ = source;
     active_voice_request_ = voice_request;
     active_request_ = request_id;
     reply_so_far_.clear();
     active_model_ = provider.model;
-    send(protocol::chat_started(request_id, provider.id, provider.model, text));
+    send_to_view(ViewId::Main, protocol::chat_started(request_id, provider.id, provider.model, text));
 
     // Everything the worker needs is copied in, so it shares no mutable state with this thread.
     std::vector<ChatMessage> messages;
     messages.reserve(conversation_.size() + 1);
-    messages.push_back({Role::System, kTutorSystemPrompt});
+    std::string instruction = kTutorSystemPrompt;
+    if (!pending_lesson_.empty()) {
+        instruction += "\nBuddy will draw and narrate this pointer example. Use these same variables and values in your answer.\n";
+        for (const auto& var : pending_lesson_.front().memory.cells)
+            instruction += var.name + " = " + std::to_string(var.value) + "; ";
+        for (const auto& step : pending_lesson_) instruction += "\n" + step.caption;
+    } else if (allow_model_example_) {
+        instruction += "\nIf an integer pointer diagram answers this question, give one fenced cpp snippet with "
+            "up to four initialized int variables and one int* initialized to the address of a variable. "
+            "You may reassign the pointer or write an integer through it. Use straight-line statements, without a "
+            "main wrapper. Buddy will draw and narrate that example. If it does not fit, answer normally.";
+    }
+    messages.push_back({Role::System, std::move(instruction)});
     messages.insert(messages.end(), conversation_.begin(), conversation_.end());
 
     ChatOptions options;
@@ -691,7 +857,7 @@ void AppController::flush_deltas(const std::string& request_id, DeltaBuffer& buf
     }
     if (text.empty() || request_id != active_request_) return;
     reply_so_far_ += text;
-    send(protocol::chat_delta(request_id, text));
+    send_to_view(ViewId::Main, protocol::chat_delta(request_id, text));
 }
 
 void AppController::finish_chat(const std::string& request_id, const ChatResult& result) {
@@ -709,31 +875,32 @@ void AppController::finish_chat(const std::string& request_id, const ChatResult&
     }
     reply_so_far_.clear();
 
-    bool hide_panel_for_caption = false;
-    bool expand_available = false;
+    if (allow_model_example_ && result.status == ChatStatus::Ok && result.stop_reason != "length" &&
+        result.stop_reason != "max_tokens") {
+        pending_lesson_ = lesson::pointer_example_in_answer(spoken_reply, lesson_steps_.empty() ? nullptr : &lesson_steps_.back().memory);
+    }
+    allow_model_example_ = false;
     if (result.status == ChatStatus::Ok || result.status == ChatStatus::Cancelled) {
-        if (result.status == ChatStatus::Ok && !spoken_reply.empty()) {
+        if (result.status == ChatStatus::Ok && !spoken_reply.empty() && !pending_lesson_.empty()) {
+            lesson_steps_ = std::move(pending_lesson_);
+            lesson_index_ = 0;
+            show_lesson_step();
+            if (deps_.reveal_drawing) deps_.reveal_drawing();
+        } else if (result.status == ChatStatus::Ok && !spoken_reply.empty()) {
+            dismiss_lesson();
             const std::string overlay = caption::for_overlay(spoken_reply);
-            const bool overlay_eligible = !overlay.empty();
-            const bool show_caption = overlay_eligible && (settings_.captions_first || active_voice_request_);
-            if (show_caption && deps_.show_caption) {
+            if (!overlay.empty() && (settings_.captions_first || active_voice_request_) && deps_.show_caption)
                 deps_.show_caption(overlay);
-                hide_panel_for_caption = !active_voice_request_ && active_source_ == ViewId::Panel &&
-                                         settings_.captions_first && !settings_.panel_pinned;
-            }
-            expand_available = active_source_ == ViewId::Panel && !overlay_eligible;
             if (!settings_.muted && deps_.speak) {
                 const std::string spoken = caption::for_speech(spoken_reply);
                 if (!spoken.empty()) deps_.speak(spoken);
             }
         }
-        send(protocol::chat_done(request_id, result.stop_reason, result.input_tokens, result.output_tokens,
-                                  expand_available));
-        if (hide_panel_for_caption && deps_.hide_window) deps_.hide_window(ViewId::Panel);
+        send_to_view(ViewId::Main, protocol::chat_done(request_id, result.stop_reason, result.input_tokens, result.output_tokens));
     } else {
         log::warn(std::string("chat failed: ") + to_code(result.status) + ", HTTP " +
                   std::to_string(result.http_status));
-        send(protocol::chat_error(request_id, to_code(result.status), result.message));
+        send_to_view(ViewId::Main, protocol::chat_error(request_id, to_code(result.status), result.message));
     }
 }
 

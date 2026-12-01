@@ -1,0 +1,32 @@
+.drawing-window { background: var(--bd-surface); }
+.canvas-bar, .ink-tools, .step-tools { display: flex; align-items: center; gap: 4px; }
+.canvas-bar { padding: 6px 9px 6px 13px; -webkit-app-region: drag; app-region: drag; }
+.canvas-bar h1 { margin-right: auto; font-size: 14px; font-weight: 600; }
+.canvas-bar button { -webkit-app-region: no-drag; app-region: no-drag; }
+.drawing-window button { font-size: 12px; padding: 4px 8px; }
+#hide-button { font-size: 19px; line-height: 1; }
+.sheet {
+  position: relative; flex: 1; min-height: 0; margin: 0 3px;
+  background-color: var(--bd-bg);
+  background-image: radial-gradient(var(--line) .75px, transparent .9px);
+  background-size: 16px 16px; border: 1px solid var(--line); border-radius: var(--bd-radius);
+}
+#canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; user-select: none; }
+#canvas:focus-visible { outline-offset: -3px; }
+#scene, #ink { pointer-events: none; }
+#canvas-hint { position: absolute; inset: 50% 0 auto; transform: translateY(-50%); text-align: center; color: var(--bd-text-muted); font-size: 13px; pointer-events: none; }
+#scene .backdrop { fill: var(--bd-bg); }
+#scene .highlight { fill: var(--bd-surface-raised); stroke: var(--bd-border); stroke-width: 1.5; }
+#scene .circle, #scene .arrow, #ink polyline { fill: none; stroke: var(--bd-accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+#arrowhead path { fill: var(--bd-accent); }
+#scene text { fill: var(--bd-text); font: 18px var(--bd-font-mono); dominant-baseline: text-before-edge; }
+.ink-tools { padding: 4px 8px; }
+#lesson-position { margin-right: auto; color: var(--bd-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+#lesson { padding: 8px 10px; border-top: 1px solid var(--line); }
+#lesson-sentence { font-size: 14px; line-height: 1.35; margin-bottom: 7px; }
+.step-tools { flex-wrap: wrap; }
+.step-tools button:last-child { margin-left: auto; }
+@media (max-height: 270px) {
+  .canvas-bar, .ink-tools, #lesson { padding-block: 2px; }
+  #lesson-sentence { font-size: 12px; margin-bottom: 3px; }
+}

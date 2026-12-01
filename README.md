@@ -1,7 +1,7 @@
 # Buddy
 
 Buddy is a native Windows AI companion that sits next to your cursor. Open Buddy from the
-tray to type a question, or use the voice shortcut to speak. Replies stream into the chat.
+tray to type a question, or use the voice shortcut to speak. Replies stream into the main chat. For supported examples, Buddy opens a floating drawing canvas beside your work.
 
 The longer-term goal is a tutor that can see the screen, listen, draw on top of other apps and
 guide you through them step by step. **Most of that is not built yet.** See
@@ -11,13 +11,13 @@ Buddy is an independent project. It is inspired by HeyClicky but is **not affili
 endorsed by, or derived from HeyClicky**, and contains none of its code or assets.
 
 **Choose your chat provider.** Buddy connects to a model server you run or a cloud provider
-with your API key. Buddy narrates replies locally with its bundled Kokoro CPU engine.
+with your API key. Kokoro narrates locally by default. You can also choose an ElevenLabs voice for the same chat model.
 
-| Floating panel | Main window | Settings |
+| Drawing canvas | Main window | Settings |
 |---|---|---|
-| ![The floating panel showing a streamed answer](docs/screenshots/floating-panel.png) | ![The main window showing a chat](docs/screenshots/main-window.png) | ![The settings page](docs/screenshots/settings.png) |
+| ![The floating mentor showing a pointer and its target](docs/screenshots/floating-panel.png) | ![Window capture and a sample pointer walkthrough](docs/screenshots/main-window.png) | ![A live lesson preview above the five theme choices](docs/screenshots/settings.png) |
 
-The screenshots show replies from the bundled mock server, not from a real model.
+The [two-step preview](docs/screenshots/pointer-walkthrough.gif) pairs the running drawing canvas with sample code. It was exercised with a local test reply.
 
 ## Status
 
@@ -32,11 +32,11 @@ Early development. The project ships as source while installer work is pending.
 | M3 Voice: push-to-talk, speech-to-text, text-to-speech | Implemented, listening and microphone checks pending |
 | M4 Screen overlay, screen capture, on-screen drawing | Implemented, capture and display checks pending |
 | M5a Element grounding and step-by-step guidance | Prototype, integration pending |
-| M5b Rider integration (plugin) | Not started |
+| M5b JetBrains editor-context plugin | Deferred |
 | M5c User-requested desktop actions | Planned |
-| M6 Narrated 2D and 3D drawings and interactive examples | Planned |
+| M6 Narrated 2D and 3D drawings and interactive examples | First 2D pointer lesson implemented |
 | M7 Model router | Not started |
-| M8 Theme UI and polish | Not started |
+| M8 Theme UI and polish | Five theme presets, settings navigation and floating walkthrough implemented. Onboarding and the edge workbench remain open. |
 | M9 Rider profile | Not started |
 | M10 Installer and packaging | Not started |
 
@@ -45,14 +45,14 @@ What works today:
 - A tray icon with Open, Settings, Mute and Quit. One instance at a time. Starts hidden.
 - A configurable voice shortcut. The default is `Alt+Shift+Space`. Hold it to record,
   then release to transcribe. A quick tap keeps recording until the next press.
-- Text chat with streamed replies, Markdown and code blocks, in the panel and the main window.
-- Light and dark themes from JSON files, switchable at run time.
+- Text chat with streamed replies, Markdown and code blocks in the main window.
+- Choose Graphite, Daylight, Tidepool, Plum or High Contrast under **Settings → Appearance**. Both windows and the lesson drawing follow the theme. Window and lesson transitions respect the Windows animation preference.
+- Choose **Open drawing canvas** from the tray to sketch with your mouse or pen. A supported pointer lesson opens the canvas automatically. Use **Previous**, **Next**, and **Replay** there or in the main window. Your ink stays on the canvas when you hide and reopen it during the session.
 - API keys stored in Windows Credential Manager.
 
 Known gaps, stated plainly:
 
-- **It has only been tested against a mock server.** No request has yet been made to a real
-  provider from this code. The Anthropic endpoint was checked against Anthropic's documentation.
+- The owner confirmed a text reply from OpenAI. Screenshot input through that account and other real-provider acceptance checks remain open. Automated chat tests use scripted replies.
 - The OpenAI entry has no default model: you type the model id yourself.
 - Real voice quality, end-to-end guidance and multi-display pointing are pending owner checks.
 - Tested on one machine: Windows 11, one display at 125 % scale. Windows 10, multiple monitors,
@@ -120,18 +120,44 @@ Manager, where new entries appear as `Buddy/apikey/<provider>/<origin>`. After u
 from provider-only key storage, save your key once for the intended server. The old entry
 can be removed in Credential Manager.
 
+## Try a narrated pointer lesson
+
+With your chat provider running, send these two messages in the main chat.
+
+1. `Explain this: int apples = 3, pears = 5; int* p = &apples;`
+2. `p = &pears; *p = 8;`
+
+The first drawing shows where `p` points. On the follow-up, the arrow moves to
+`pears` while its value is still 5. The following step changes it to 8. Your selected voice
+narrates each step. Pause, replay, step backward or forward, or dismiss the
+drawing from the canvas or main chat. When muted, use **Next** to advance. Replay uses the saved
+step locally.
+
+This lesson supports one integer pointer, up to four named integer variables,
+address assignments and literal writes through the pointer. For a general
+pointer question Buddy can also draw a supported example from the model's
+reply. Other code continues through ordinary chat.
+
 ## See the ring and hear Buddy
 
-Open **Settings → Overlay diagnostics → Show Buddy**. A ring follows the pointer on its monitor
-and stays visible after a voice session ends. **Draw demo** adds an arrow, a rectangle and a
-pulse. **Clear** dismisses them. Check the physical display when testing capture exclusion.
+Open **Settings → Capture → Overlay diagnostics → Show Buddy**. A ring follows the pointer on its monitor
+and stays visible after a voice session ends. **Draw demo** opens the canvas with an arrow between a circle and a rectangle. **Clear** removes the demonstration. Check the physical display when testing capture exclusion.
 
 Buddy starts Kokoro automatically for captions, chat and voice previews. Heart (US English)
-comes with the app and works offline on first launch. Open **Settings → Speech output**,
+comes with the app and works offline on first launch. Open **Settings → Voice → Speech output**,
 select one of the 28 US or UK English voices, then choose **Download and use** or **Use voice**.
 Each additional voice downloads once (510 KiB). **Preview saved voice** uses the same
-narrator as chat. **Last playback** shows which voice spoke. Downloaded voices are stored
+narrator as chat. **Last playback** shows which voice spoke and the time to start playback. Buddy starts warming Kokoro when you open chat or begin recording. It also warms the voice on an accepted chat request, plays completed sentences and prepares the next known lesson step during playback. Downloaded voices are stored
 in your Buddy profile under `kokoro-v1`. [Kokoro voice catalog](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md)
+
+For streamed speech, choose **Settings → Voice → Speech output → ElevenLabs (online)**.
+Enter your ElevenLabs API key and choose **Save key and load voices**. Pick an account
+voice or paste its voice ID, choose **Use ElevenLabs voice**, then **Preview saved voice**.
+A restricted key needs Text to Speech access, plus Voices read access for the picker.
+Previews and new narration use your ElevenLabs credits. **Last playback** includes
+the time from starting the speech request to handing the first audio to Windows.
+You can switch back by choosing **Kokoro (on this PC)** and **Use voice**.
+[ElevenLabs voice API](https://elevenlabs.io/docs/api-reference/voices/search)
 
 Keep the `kokoro/` folder next to `buddy.exe` when copying a build. CMake obtains and
 verifies the shared CPU model and runtime on the first configure and caches both archives
@@ -145,8 +171,9 @@ listed in [the build configuration](cmake/Kokoro.cmake).
   where you reviewed it. **Remove** discards it. Voice questions use text only.
 - Window capture is the default. Choosing **Entire screen** can include other visible windows.
   Review the pixels before approving. Window exclusions use the target's title and process.
-- Recorded audio goes to the configured loopback transcription service. Kokoro synthesizes replies on this PC. Choosing a new
-  voice requests only its public pack from Hugging Face. The lesson text stays local to narration.
+- Recorded audio goes to the configured loopback transcription service. With Kokoro, narration stays on
+  this PC and additional voice packs come from Hugging Face. Choosing ElevenLabs sends the text to be
+  spoken and the selected voice ID to ElevenLabs, even when a local model handles chat.
 - API keys are scoped to the provider and the server's scheme, hostname and port. Save a new
   endpoint in Settings before editing its key. Returning to a previously configured server
   makes its stored key available again.

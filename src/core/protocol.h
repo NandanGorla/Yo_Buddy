@@ -64,6 +64,8 @@ struct SetSpeech {
     std::string voice;  // Kokoro catalog ID
     int rate = 0;
 };
+struct SetElevenVoice { std::string voice; };
+struct ListElevenVoices {};
 struct SetApiKey {                                   // "settings.set_api_key" {provider, base_url, key}
     std::string provider;
     std::string base_url;
@@ -90,6 +92,7 @@ struct OverlayDebug {                               // "overlay.debug" {action, 
     std::string caption;
 };
 struct WindowHide {};                                // "window.hide"          {}   hide the window that sent it
+struct OpenPanel {};
 struct OpenMain { bool settings = false; };          // "window.open_main"     {settings}
 struct LocalTestModel {                              // "local.test_model"    {endpoint, model}
     std::string endpoint;
@@ -103,6 +106,7 @@ struct CaptureResolve {                               // "capture.resolve"     {
     std::string capture_id;
     std::string action;                              // "approve" | "discard"
 };
+struct LessonControl { std::string action; };
 struct GuidanceStart {                               // "guidance.start"      {goal, target_hwnd}
     std::string goal;
     std::uintptr_t target_hwnd = 0;                  // HWND as an integer; 0 = foreground window
@@ -112,10 +116,10 @@ struct GuidanceStop {};                              // "guidance.stop"       {}
 
 using UiMessage = std::variant<AppReady, ChatSend, ChatCancel, ChatClear, VoiceCancel, SetTheme, SetOverlayPalette, SetProvider,
                                SetVoice,
-                               SetSpeech,
-                               SetApiKey, ClearApiKey, UiLog, SetHotkey, SetPanel, WindowHide, OpenMain,
+                               SetSpeech, SetElevenVoice, ListElevenVoices,
+                               SetApiKey, ClearApiKey, UiLog, SetHotkey, SetPanel, WindowHide, OpenMain, OpenPanel,
                                LocalTestModel, SetCapturePolicy, OverlayDebug, CaptureRequest, CaptureResolve,
-                               GuidanceStart, GuidanceNext, GuidanceStop>;
+                               GuidanceStart, GuidanceNext, GuidanceStop, LessonControl>;
 
 struct ParseResult {
     std::optional<UiMessage> message;
@@ -140,8 +144,7 @@ bool is_valid_api_key(std::string_view s);   // printable ASCII, 1..512, no whit
 std::string make_message(std::string_view type, nlohmann::json payload);
 
 std::string app_state(nlohmann::json payload);                                     // "app.state"
-// "chat.started" carries the user text so that a second window showing the same conversation
-// (main window and floating panel) can display the question it did not send itself.
+// "chat.started" carries the user text so spoken questions also appear in the main conversation.
 std::string chat_started(std::string_view request_id, std::string_view provider,
                          std::string_view model, std::string_view user_text);       // "chat.started"
 // "chat.history": the whole conversation, sent when a window (re)loads. `messages` is an array
