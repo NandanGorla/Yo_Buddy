@@ -642,8 +642,8 @@ void AppController::on_message(const protocol::ClearApiKey& m) {
 std::string AppController::lesson_state() const {
     const bool active = !lesson_steps_.empty();
     json focus = nullptr;
-    if (active) {
-        const auto& memory = lesson_steps_[lesson_index_].memory;
+    if (active && lesson_steps_[lesson_index_].memory) {
+        const auto& memory = *lesson_steps_[lesson_index_].memory;
         for (const auto& cell : memory.cells) {
             if (cell.name == memory.target) {
                 focus = {{"pointer", memory.pointer}, {"target", cell.name}, {"value", cell.value}};
@@ -653,7 +653,8 @@ std::string AppController::lesson_state() const {
     }
     return protocol::make_message("lesson.state", {{"step", active ? lesson_index_ + 1 : 0},
         {"count", lesson_steps_.size()}, {"playing", lesson_playing_},
-        {"caption", active ? lesson_steps_[lesson_index_].caption : ""}, {"focus", focus}});
+        {"caption", active ? lesson_steps_[lesson_index_].caption : ""}, {"focus", focus},
+        {"rotatable", active && lesson_steps_[lesson_index_].rotatable}});
 }
 
 void AppController::pause_lesson() {
@@ -678,7 +679,7 @@ void AppController::dismiss_lesson() {
 void AppController::show_lesson_step() {
     pause_lesson();
     const auto& step = lesson_steps_[lesson_index_];
-    if (deps_.draw_lesson) deps_.draw_lesson(lesson::draw_pointer(step.memory));
+    if (deps_.draw_lesson) deps_.draw_lesson(step.drawing);
     if (deps_.show_caption) deps_.show_caption(step.caption);
     lesson_playing_ = !settings_.muted && static_cast<bool>(deps_.narrate_lesson);
     send(lesson_state());
@@ -701,6 +702,12 @@ void AppController::show_lesson_step() {
 void AppController::on_message(const protocol::LessonControl& m) {
     if (m.action == "dismiss") { dismiss_lesson(); return; }
     if (lesson_steps_.empty() || busy_) return;
+    if (m.action == "rotate_left" || m.action == "rotate_right") {
+        auto& step = lesson_steps_[lesson_index_];
+        if (lesson::rotate(step, m.action == "rotate_left" ? -15 : 15) && deps_.draw_lesson)
+            deps_.draw_lesson(step.drawing);
+        return;
+    }
     if (m.action == "pause") { pause_lesson(); return; }
     if (m.action == "next") {
         if (lesson_index_ + 1 == lesson_steps_.size()) return;
@@ -765,10 +772,13 @@ std::optional<AppController::ChatRefusal> AppController::begin_chat(const std::s
     pause_lesson();
     if (!settings_.muted && settings_.speech_provider == "kokoro" && deps_.prepare_local_speech)
         deps_.prepare_local_speech();
-    pending_lesson_ = capture_id.empty()
-        ? lesson::prepare_pointer(text, lesson_steps_.empty() ? nullptr : &lesson_steps_.back().memory)
+    const auto* current = lesson_steps_.empty() ? nullptr : &lesson_steps_[lesson_index_];
+    const auto* memory = current && current->memory ? &*current->memory : nullptr;
+    pending_lesson_ = capture_id.empty() && !lesson::text_only(text)
+        ? lesson::prepare_pointer(text, memory)
         : lesson::Steps{};
-    allow_model_example_ = capture_id.empty() && pending_lesson_.empty() && lesson::may_illustrate_answer(text);
+    allow_model_example_ = capture_id.empty() && pending_lesson_.empty() && !lesson::text_only(text) &&
+        lesson::may_illustrate_answer(text);
     conversation_.push_back({Role::User, text});
     busy_ = true;
     active_voice_request_ = voice_request;
@@ -781,6 +791,13 @@ std::optional<AppController::ChatRefusal> AppController::begin_chat(const std::s
     std::vector<ChatMessage> messages;
     messages.reserve(conversation_.size() + 1);
     std::string instruction = kTutorSystemPrompt;
+    const bool allow_drawing = pending_lesson_.empty() && !lesson::text_only(text);
+    const bool request_drawing = allow_drawing && lesson::asks_to_draw(text,current && current->source.is_object());
+    const bool plan_only = request_drawing && !allow_model_example_;
+    if (allow_drawing) instruction += kCanvasPrompt;
+    if (plan_only) instruction += "\nFor this drawing request the app is in JSON mode. Return only the JSON object "
+        "{\"steps\":[{\"say\":\"...\",\"draw\":[...]}]}. No tags, code fences or prose outside the object. "
+        "The say sentences are your spoken and written explanation. Honor the requested number of steps.";
     if (!pending_lesson_.empty()) {
         instruction += "\nBuddy will draw and narrate this pointer example. Use these same variables and values in your answer.\n";
         for (const auto& var : pending_lesson_.front().memory.cells)
@@ -794,10 +811,16 @@ std::optional<AppController::ChatRefusal> AppController::begin_chat(const std::s
     }
     messages.push_back({Role::System, std::move(instruction)});
     messages.insert(messages.end(), conversation_.begin(), conversation_.end());
+    if (allow_drawing && current && current->source.is_object() && messages.size() >= 3) {
+        auto& previous = messages[messages.size()-2];
+        if (previous.role == Role::Assistant)
+            previous.text += "\nCurrently displayed canvas step: " + current->source.dump();
+    }
 
     ChatOptions options;
     options.model = provider.model;
     options.max_output_tokens = provider.max_output_tokens;
+    if (plan_only && provider.id == "local") options.response_schema = lesson::drawing_schema();
     std::vector<ImageInput> images;
     if (!capture_id.empty()) {
         images.push_back(std::move(capture->image));
@@ -810,11 +833,11 @@ std::optional<AppController::ChatRefusal> AppController::begin_chat(const std::s
         [this, alive = alive_, transport = deps_.transport, run_on_ui = deps_.run_on_ui,
          provider_id = provider.id, base_url = endpoint.url->to_string(), api_key = std::move(api_key), messages = std::move(messages),
          images = std::move(images),
-         options, request_id](std::stop_token stop) {
+         options, request_id, allow_drawing, request_drawing, plan_only, pointer_example = allow_model_example_](std::stop_token stop) {
             auto buffer = std::make_shared<DeltaBuffer>();
 
-            ChatSink sink;
-            sink.on_text = [&](std::string_view piece) {
+            auto publish = [&](std::string_view piece) {
+                if (piece.empty()) return;
                 bool schedule = false;
                 {
                     std::lock_guard lock(buffer->mutex);
@@ -828,6 +851,20 @@ std::optional<AppController::ChatRefusal> AppController::begin_chat(const std::s
                     });
                 }
             };
+            lesson::DrawingStream stream;
+            std::string answer_excerpt;
+            std::string raw_plan;
+            auto collect_plan = [](std::string& into,std::string_view part) {
+                if (into.size() <= lesson::max_plan_bytes)
+                    into.append(part.substr(0,lesson::max_plan_bytes+1-into.size()));
+            };
+            ChatSink sink;
+            sink.on_text = [&](std::string_view piece) {
+                if (plan_only) { collect_plan(raw_plan,piece); return; }
+                auto visible = stream.feed(piece);
+                answer_excerpt.append(visible,0,2500-answer_excerpt.size());
+                publish(visible);
+            };
 
             std::unique_ptr<IChatProvider> provider_client;
             if (provider_id == "anthropic") {
@@ -838,11 +875,50 @@ std::optional<AppController::ChatRefusal> AppController::begin_chat(const std::s
                     *transport, OpenAiCompatConfig{base_url, api_key});
             }
             ChatResult result = provider_client->chat(messages, images, {}, options, sink, stop);
-
-            run_on_ui([this, alive, buffer, request_id, result = std::move(result)] {
+            publish(stream.finish());
+            lesson::Walkthrough drawing;
+            bool failed = false;
+            const bool rejected_format = options.response_schema &&
+                (result.status == ChatStatus::BadRequest || result.status == ChatStatus::ServerError);
+            if (allow_drawing && (result.status == ChatStatus::Ok || rejected_format) && !stop.stop_requested()) {
+                if (!rejected_format && result.stop_reason != "length" && result.stop_reason != "max_tokens")
+                    drawing = lesson::parse_drawing(plan_only ? std::string_view(raw_plan) : stream.plan());
+                const bool has_pointer = pointer_example && !lesson::pointer_example_in_answer(answer_excerpt).empty();
+                failed = drawing.empty() && !has_pointer && (request_drawing || stream.started());
+                // Repair once using this turn's text. A reviewed screenshot is sent only once.
+                if (failed && (images.empty() || !answer_excerpt.empty())) {
+                    auto repair = messages;
+                    repair.back().text += "\nProvide the missing or corrected drawing now. Return only the complete "
+                        "JSON object with a steps array. Use a single step if possible. Your explanation so far:\n" +
+                        text::truncate_utf8(answer_excerpt,2496);
+                    std::string retry;
+                    ChatSink collect{[&](std::string_view part) { collect_plan(retry,part); }};
+                    auto repair_options = options;
+                    if (provider_id == "local" && !rejected_format) repair_options.response_schema = lesson::drawing_schema();
+                    else repair_options.response_schema.reset();
+                    const auto corrected = provider_client->chat(repair, {}, {}, repair_options, collect, stop);
+                    if (corrected.status == ChatStatus::Ok && corrected.stop_reason != "length" && corrected.stop_reason != "max_tokens")
+                        drawing = lesson::parse_drawing(retry);
+                    if (rejected_format) { result.status = corrected.status; result.stop_reason = corrected.stop_reason; result.message = corrected.message; }
+                    failed = drawing.empty();
+                    if (result.input_tokens && corrected.input_tokens) *result.input_tokens += *corrected.input_tokens;
+                    else result.input_tokens.reset();
+                    if (result.output_tokens && corrected.output_tokens) *result.output_tokens += *corrected.output_tokens;
+                    else result.output_tokens.reset();
+                }
+            }
+            if (stop.stop_requested()) { result.status = ChatStatus::Cancelled; result.stop_reason = "cancelled"; drawing.clear(); failed = false; }
+            if (text::trim_ascii(answer_excerpt).empty() && result.status == ChatStatus::Ok) {
+                if (failed) publish("Buddy could not make a drawing for this request.");
+                for (size_t i=0;i<drawing.size();++i) {
+                    if (i) publish("\n\n");
+                    publish(drawing[i].caption);
+                }
+            }
+            run_on_ui([this, alive, buffer, request_id, result = std::move(result), drawing = std::move(drawing), failed]() mutable {
                 if (!alive->load()) return;
                 flush_deltas(request_id, *buffer);
-                finish_chat(request_id, result);
+                finish_chat(request_id, result, std::move(drawing), failed);
             });
         });
     return std::nullopt;
@@ -860,7 +936,8 @@ void AppController::flush_deltas(const std::string& request_id, DeltaBuffer& buf
     send_to_view(ViewId::Main, protocol::chat_delta(request_id, text));
 }
 
-void AppController::finish_chat(const std::string& request_id, const ChatResult& result) {
+void AppController::finish_chat(const std::string& request_id, const ChatResult& result,
+                                lesson::Walkthrough drawing, bool drawing_failed) {
     if (request_id != active_request_) return;
     busy_ = false;
     active_request_.clear();
@@ -875,19 +952,25 @@ void AppController::finish_chat(const std::string& request_id, const ChatResult&
     }
     reply_so_far_.clear();
 
-    if (allow_model_example_ && result.status == ChatStatus::Ok && result.stop_reason != "length" &&
+    if (drawing.empty() && allow_model_example_ && result.status == ChatStatus::Ok && result.stop_reason != "length" &&
         result.stop_reason != "max_tokens") {
-        pending_lesson_ = lesson::pointer_example_in_answer(spoken_reply, lesson_steps_.empty() ? nullptr : &lesson_steps_.back().memory);
+        const auto* previous = lesson_steps_.empty() ? nullptr : &lesson_steps_[lesson_index_];
+        pending_lesson_ = lesson::pointer_example_in_answer(spoken_reply,
+            previous && previous->memory ? &*previous->memory : nullptr);
     }
     allow_model_example_ = false;
     if (result.status == ChatStatus::Ok || result.status == ChatStatus::Cancelled) {
-        if (result.status == ChatStatus::Ok && !spoken_reply.empty() && !pending_lesson_.empty()) {
-            lesson_steps_ = std::move(pending_lesson_);
+        if (!pending_lesson_.empty()) drawing = lesson::illustrate_pointer(std::exchange(pending_lesson_,{}));
+        if (result.status == ChatStatus::Ok && !drawing.empty()) {
+            lesson_steps_ = std::move(drawing);
             lesson_index_ = 0;
             show_lesson_step();
             if (deps_.reveal_drawing) deps_.reveal_drawing();
         } else if (result.status == ChatStatus::Ok && !spoken_reply.empty()) {
-            dismiss_lesson();
+            if (drawing_failed)
+                send_to_view(ViewId::Main, protocol::host_error("drawing_failed",
+                    "Buddy could not draw this explanation. Try asking for a simpler diagram."));
+            else dismiss_lesson();
             const std::string overlay = caption::for_overlay(spoken_reply);
             if (!overlay.empty() && (settings_.captions_first || active_voice_request_) && deps_.show_caption)
                 deps_.show_caption(overlay);

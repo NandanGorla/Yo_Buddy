@@ -300,6 +300,75 @@ TEST_CASE("pointer chat draws and narrates each verified step, including spoken 
     CHECK(endings.size() == 4);
 }
 
+TEST_CASE("illustrated chat uses a model scene, updates it from voice and rotates it locally", "[controller][drawing]") {
+    Harness h("model-drawing");
+    std::vector<overlay::Command> scene;
+    int reveals = 0;
+    h.make_controller([&](auto& deps) {
+        deps.draw_lesson = [&](auto commands) { scene = std::move(commands); };
+        deps.reveal_drawing = [&] { ++reveals; };
+        deps.narrate_lesson = [&](auto caption, auto, auto) { h.spoken.push_back(caption); };
+    });
+    h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "test";
+    script_reply(h.transport, {"Sunlight warms the sea.\n<bud","dy_canvas>",
+        R"({"steps":[{"say":"Follow evaporation.","draw":[["text",20,20,"Sea"],["arrow",70,40,170,40],["text",180,20,"Cloud"]]}]})",
+        "</buddy_canvas>"});
+    h.ui("chat.send", {{"request_id","water"},{"text","How does a cloud form?"}});
+    REQUIRE(h.wait_for_reply());
+    CHECK(reveals == 1);
+    REQUIRE(scene.size() == 3);
+    CHECK(h.spoken.back() == "Follow evaporation.");
+    CHECK(json(h.of_type("chat.delta")).dump().find("buddy_canvas") == std::string::npos);
+    h.sent.clear();
+    script_reply(h.transport, {"Try rotating it.<buddy_canvas>",
+        R"({"steps":[{"say":"Turn the box.","draw":[["cube",288,176,60,30,15,true]]}]})","</buddy_canvas>"});
+    h.controller->submit_voice_text("Now draw a box around the cloud in three dimensions.");
+    REQUIRE(h.wait_for_reply());
+    CHECK(h.last_request_body().dump().find("Currently displayed canvas step") != std::string::npos);
+    CHECK(h.of_type("lesson.state").back()["rotatable"] == true);
+    REQUIRE(scene.size()==18);
+    const auto x = std::get<overlay::Line>(scene.front()).x1;
+    h.ui("lesson.control",{{"action","rotate_right"}},ViewId::Panel);
+    CHECK(std::get<overlay::Line>(scene.front()).x1 != x);
+    CHECK(h.transport.calls == 2);
+    CHECK(h.spoken.size() == 2);
+}
+
+TEST_CASE("drawing failures, cancellation and text-only requests leave model data off the canvas", "[controller][drawing]") {
+    Harness h("model-drawing-failure");
+    int reveals = 0;
+    h.make_controller([&](auto& deps) { deps.reveal_drawing = [&] { ++reveals; }; });
+    h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "test";
+    SECTION("invalid geometry gets one repair and a useful failure message") {
+        script_reply(h.transport, {"A wheel turns.<buddy_canvas>{\"steps\": []}</buddy_canvas>"});
+        h.ui("chat.send",{{"request_id","wheel"},{"text","Draw a wheel."}});
+        REQUIRE(h.wait_for_reply());
+        CHECK(h.transport.calls == 2);
+        REQUIRE(h.has("host.error"));
+        CHECK(h.of_type("host.error").back()["code"] == "drawing_failed");
+    }
+    SECTION("an explicit prose request wins if the model still emits a drawing") {
+        script_reply(h.transport, {"A wheel turns.<buddy_canvas>",
+            R"({"steps":[{"say":"A wheel.","draw":[["circle",240,100,80]]}]})","</buddy_canvas>"});
+        h.ui("chat.send",{{"request_id","wheel"},{"text","Text only: explain a wheel."}});
+        REQUIRE(h.wait_for_reply());
+        CHECK(h.transport.calls == 1);
+        CHECK(h.of_type("host.error").empty());
+    }
+    SECTION("a cancelled incomplete drawing is never repaired or revealed") {
+        h.transport.chunks = {sse(R"({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Turning.<buddy_canvas>{"}})")};
+        h.transport.block_after_first_chunk = true;
+        h.ui("chat.send",{{"request_id","wheel"},{"text","Draw a wheel."}});
+        REQUIRE(h.has("chat.started"));
+        h.ui("chat.cancel",{{"request_id","wheel"}});
+        REQUIRE(h.wait_for_reply());
+        CHECK(h.transport.calls == 1);
+    }
+    CHECK(reveals == 0);
+    h.ui("app.ready");
+    CHECK(h.of_type("chat.history").back().dump().find("buddy_canvas") == std::string::npos);
+}
+
 TEST_CASE("a chat example advances its desktop drawing after real Kokoro playback", "[.lesson-desktop]") {
     std::atomic<int> played{0};
     std::atomic<bool> used_prepared{false};

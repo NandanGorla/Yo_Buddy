@@ -86,7 +86,8 @@ ParseResult parse_payload(const std::string& type, const json& p) {
         if (!has_exactly(p, {"action"})) return bad_payload(type, "expected action");
         const auto* action = string_field(p, "action");
         if (!action || (*action != "next" && *action != "previous" && *action != "pause" &&
-                        *action != "replay" && *action != "dismiss")) return bad_payload(type, "invalid lesson action");
+                        *action != "replay" && *action != "dismiss" && *action != "rotate_left" &&
+                        *action != "rotate_right")) return bad_payload(type, "invalid lesson action");
         return ok(LessonControl{*action});
     }
     if (type == "chat.clear") {

@@ -25,6 +25,7 @@ add_library(buddy_core STATIC
   src/core/log.cpp
   src/core/overlay_commands.cpp
   src/core/pointer_lesson.cpp
+  src/core/drawing_lesson.cpp
   src/core/placement.cpp
   src/core/capture_policy.cpp
   src/core/protocol.cpp
@@ -136,6 +137,7 @@ if(BUDDY_BUILD_TESTS)
     tests/test_openai_compat.cpp
     tests/test_overlay_commands.cpp
     tests/test_pointer_lesson.cpp
+    tests/test_drawing_lesson.cpp
     tests/test_placement.cpp
     tests/test_protocol.cpp
     tests/test_settings.cpp

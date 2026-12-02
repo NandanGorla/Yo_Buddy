@@ -534,12 +534,16 @@ el.newChat.addEventListener('click', () => {
 });
 el.cancelVoice.addEventListener('click', () => send('voice.cancel', {}));
 $('open-panel-button').addEventListener('click', () => send('window.open_panel', {}));
-$('pointer-starter').addEventListener('click', () => {
-  const example = 'Walk me through this pointer:\n```cpp\nint score = 42;\nint* p = &score;\n*p = 64;\n```';
+function insertExample(example) {
   el.input.value = el.input.value ? el.input.value + '\n' + example : example;
   autosizeInput();
   focusInput();
-});
+}
+for (const button of document.querySelectorAll('[data-example]')) {
+  button.addEventListener('click', () => insertExample(button.dataset.example));
+}
+$('pointer-starter').addEventListener('click', () =>
+  insertExample('Walk me through this pointer:\n```cpp\nint score = 42;\nint* p = &score;\n*p = 64;\n```'));
 $('screen-starter').addEventListener('click', () => {
   $('capture-target-select').value = 'window';
   el.captureButton.click();

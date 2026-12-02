@@ -63,8 +63,9 @@ void PanelWindow::set_drawing(const std::vector<overlay::Command>& commands) {
     for (const auto& command : commands) {
         shapes.push_back(std::visit([](const auto& s) -> nlohmann::json {
             using T = std::decay_t<decltype(s)>;
-            if constexpr (std::is_same_v<T, overlay::Arrow>) {
-                return {{"type","arrow"}, {"x1",s.x1}, {"y1",s.y1}, {"x2",s.x2}, {"y2",s.y2}};
+            if constexpr (std::is_same_v<T, overlay::Arrow> || std::is_same_v<T, overlay::Line>) {
+                return {{"type",std::is_same_v<T, overlay::Arrow> ? "arrow" : "line"},
+                        {"x1",s.x1}, {"y1",s.y1}, {"x2",s.x2}, {"y2",s.y2}};
             } else if constexpr (std::is_same_v<T, overlay::Label>) {
                 return {{"type","label"}, {"x",s.x}, {"y",s.y}, {"text",s.text}};
             } else if constexpr (std::is_same_v<T, overlay::Circle> || std::is_same_v<T, overlay::Pulse>) {

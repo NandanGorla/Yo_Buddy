@@ -155,7 +155,10 @@ void OverlayWindow::paint(HDC dc, const RECT& area) {
         std::visit(
             [target, brush, now, backdrop = backdrop_brush_.Get(), label = label_brush_.Get(), text_format = text_format_.Get(), factory = factory_.Get()](const auto& item) {
                 using T = std::decay_t<decltype(item)>;
-                if constexpr (std::is_same_v<T, overlay::Arrow>) {
+                if constexpr (std::is_same_v<T, overlay::Line>) {
+                    target->DrawLine(D2D1::Point2F(static_cast<float>(item.x1), static_cast<float>(item.y1)),
+                                     D2D1::Point2F(static_cast<float>(item.x2), static_cast<float>(item.y2)), brush, 2);
+                } else if constexpr (std::is_same_v<T, overlay::Arrow>) {
                     draw_arrow(target, factory, brush,
                                D2D1::Point2F(static_cast<float>(item.x1), static_cast<float>(item.y1)),
                                D2D1::Point2F(static_cast<float>(item.x2), static_cast<float>(item.y2)));

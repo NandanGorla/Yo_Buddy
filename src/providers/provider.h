@@ -41,6 +41,7 @@ struct ToolCall {
 struct ChatOptions {
     std::string model;
     int max_output_tokens = 0;   // 0 = let the server decide
+    std::optional<nlohmann::json> response_schema;  // local structured drawing requests only
 };
 
 enum class ChatStatus {

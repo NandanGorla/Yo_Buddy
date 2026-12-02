@@ -39,8 +39,13 @@
       <div class="messages" id="messages" aria-live="polite">
         <div class="empty-hint" id="empty-hint">
           <div class="home-intro">
-            <h2>Explain my screen</h2>
-            <p>Bring the window you were using into the conversation.</p>
+            <h2>What should Buddy draw?</h2>
+            <p>Ask for a diagram in your own words, or start with an example.</p>
+            <div class="drawing-starters" aria-label="Drawing examples">
+              <button type="button" class="btn" data-example="Draw a right triangle with legs 3 and 4. Label the sides and explain the hypotenuse.">Right triangle</button>
+              <button type="button" class="btn" data-example="Draw the water cycle. Show how water moves between evaporation, condensation and precipitation.">Water cycle</button>
+              <button type="button" class="btn" data-example="Draw a rotatable 3D cube and explain its local axes.">3D cube</button>
+            </div>
             <button type="button" class="btn" id="screen-starter">Preview window capture <span aria-hidden="true">↗</span></button>
           </div>
           <div class="example-sheet">
@@ -51,9 +56,9 @@
           </div>
         </div>
       </div>
-      <section id="pointer-lesson" class="lesson" aria-label="Pointer walkthrough" hidden>
+      <section id="pointer-lesson" class="lesson" aria-label="Illustrated walkthrough" hidden>
         <div class="lesson-sheet">
-          <div class="lesson-heading"><h2>Pointer walkthrough</h2><span id="lesson-position"></span></div>
+          <div class="lesson-heading"><h2>Illustrated walkthrough</h2><span id="lesson-position"></span></div>
           <p id="lesson-sentence" role="status"></p>
         </div>
         <div class="lesson-tools">

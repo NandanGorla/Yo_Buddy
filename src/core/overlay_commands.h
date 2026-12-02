@@ -13,6 +13,7 @@ struct Arrow {
     double x2;
     double y2;
 };
+struct Line { double x1, y1, x2, y2; };
 
 struct Circle {
     double x;
@@ -43,7 +44,7 @@ struct Pulse {
 // Opaque surface behind a host-laid-out lesson, in overlay coordinates.
 struct Backdrop { double x, y, width, height; };
 
-using Command = std::variant<Arrow, Circle, Highlight, Label, Pulse, Backdrop>;
+using Command = std::variant<Arrow, Circle, Highlight, Label, Pulse, Backdrop, Line>;
 
 struct ParseResult {
     std::vector<Command> commands;

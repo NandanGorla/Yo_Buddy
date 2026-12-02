@@ -49,7 +49,8 @@ const OUTGOING = {
     p.text.length > 0 &&
     byteLength(p.text) <= MAX_CHAT_TEXT_BYTES,
   'chat.cancel': (p) => hasExactly(p, ['request_id']) && isId(p.request_id),
-  'lesson.control': (p) => hasExactly(p, ['action']) && ['previous','next','pause','replay','dismiss'].includes(p.action),
+  'lesson.control': (p) => hasExactly(p, ['action']) &&
+    ['previous','next','pause','replay','dismiss','rotate_left','rotate_right'].includes(p.action),
   'chat.clear': (p) => hasExactly(p, []),
   'voice.cancel': (p) => hasExactly(p, []),
   'settings.set_theme': (p) => hasExactly(p, ['theme']) && isId(p.theme),
@@ -182,7 +183,7 @@ const isHistoryMessage = (m) =>
 function isCanvasShape(s) {
   if (!isObject(s)) return false;
   const fields = {
-    arrow: ['x1', 'y1', 'x2', 'y2'], circle: ['x', 'y', 'radius'],
+    line: ['x1', 'y1', 'x2', 'y2'], arrow: ['x1', 'y1', 'x2', 'y2'], circle: ['x', 'y', 'radius'],
     label: ['x', 'y'], highlight: ['x', 'y', 'width', 'height'], backdrop: ['x', 'y', 'width', 'height'],
   };
   if (!Object.hasOwn(fields, s.type)) return false;
@@ -223,11 +224,11 @@ const INCOMING = {
     p.providers.length <= 32 &&
     p.providers.every(isProvider) &&
     isBool(p.busy),
-  'lesson.state': (p) => hasExactly(p, ['step','count','playing','caption','focus']) &&
+  'lesson.state': (p) => hasExactly(p, ['step','count','playing','caption','focus','rotatable']) && isBool(p.rotatable) &&
     Number.isInteger(p.count) && p.count >= 0 && p.count <= 16 &&
     Number.isInteger(p.step) && p.step >= (p.count ? 1 : 0) && p.step <= p.count &&
-    isBool(p.playing) && isString(p.caption, 512) && (p.count === 0 ? p.focus === null :
-      hasExactly(p.focus, ['pointer','target','value']) &&
+    isBool(p.playing) && isString(p.caption, 512) && (p.focus === null || (p.count > 0 &&
+      hasExactly(p.focus, ['pointer','target','value'])) &&
       [p.focus.pointer, p.focus.target].every(name => typeof name === 'string' && /^[A-Za-z_][A-Za-z_0-9]{0,15}$/.test(name)) &&
       Number.isInteger(p.focus.value) && p.focus.value >= -2147483648 && p.focus.value <= 2147483647),
   'speech.playback': (p) => hasExactly(p, ['status']) && isString(p.status, 4000),

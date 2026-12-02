@@ -64,6 +64,7 @@ input[type="color"] { width: 72px; height: 34px; padding: 3px; }
 .home-intro h2 { font-size: clamp(32px,4.8vw,52px); line-height: 1.12; }
 .home-intro p { margin: 8px 0 16px; color: var(--bd-text-muted); }
 #screen-starter { padding: 8px 12px; }
+.drawing-starters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 #screen-starter span, .sheet-action span { margin-inline-start: 8px; }
 .example-sheet, .appearance-sample {
   --sheet: color-mix(in srgb,var(--bd-text) 88%,var(--bd-accent));

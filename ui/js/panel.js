@@ -24,6 +24,8 @@ function drawShape(shape) {
       label.textContent = shape.text;
       return label;
     }
+    case 'line':
+      return svgElement('line', { class: type, x1: shape.x1, y1: shape.y1, x2: shape.x2, y2: shape.y2 });
     case 'arrow':
       return svgElement('line', { class: type, x1: shape.x1, y1: shape.y1, x2: shape.x2,
         y2: shape.y2, 'marker-end': 'url(#arrowhead)' });
@@ -94,18 +96,24 @@ bridge.on('canvas.scene', ({ shapes }) => {
     const margin = 24;
     canvas.setAttribute('viewBox', [paper.x - margin, paper.y - margin,
       paper.width + 2 * margin, paper.height + 2 * margin].join(' '));
-  } else if (shapes.length || !ink.childElementCount) {
+  } else if (shapes.length) {
+    const box = scene.getBBox();
+    const left = Math.min(0, box.x - 8), top = Math.min(0, box.y - 8);
+    canvas.setAttribute('viewBox', [left, top, Math.max(576, box.x + box.width + 8) - left,
+      Math.max(352, box.y + box.height + 8) - top].join(' '));
+  } else if (!ink.childElementCount) {
     canvas.setAttribute('viewBox', '0 0 576 352');
   }
   updateInkTools();
 });
 const controls = document.querySelectorAll('[data-lesson]');
-bridge.on('lesson.state', ({ step, count, caption, playing }) => {
+bridge.on('lesson.state', ({ step, count, caption, playing, rotatable }) => {
   byId('lesson').hidden = !count;
   byId('lesson-position').textContent = count ? 'Step ' + step + ' of ' + count : '';
   byId('lesson-sentence').textContent = caption;
   for (const button of controls) {
     const action = button.dataset.lesson;
+    if (action.startsWith('rotate_')) button.hidden = !rotatable;
     button.disabled = (action === 'previous' && step <= 1) || (action === 'next' && step >= count) ||
       (action === 'pause' && !playing);
   }

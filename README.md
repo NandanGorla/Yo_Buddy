@@ -1,7 +1,7 @@
 # Buddy
 
 Buddy is a native Windows AI companion that sits next to your cursor. Open Buddy from the
-tray to type a question, or use the voice shortcut to speak. Replies stream into the main chat. For supported examples, Buddy opens a floating drawing canvas beside your work.
+tray to type a question, or use the voice shortcut to speak. Ask Buddy to draw what it is explaining. Your chat model supplies the lesson and Buddy draws it on a floating canvas beside your work.
 
 The longer-term goal is a tutor that can see the screen, listen, draw on top of other apps and
 guide you through them step by step. **Most of that is not built yet.** See
@@ -34,7 +34,7 @@ Early development. The project ships as source while installer work is pending.
 | M5a Element grounding and step-by-step guidance | Prototype, integration pending |
 | M5b JetBrains editor-context plugin | Deferred |
 | M5c User-requested desktop actions | Planned |
-| M6 Narrated 2D and 3D drawings and interactive examples | First 2D pointer lesson implemented |
+| M6 Narrated 2D and 3D drawings and interactive examples | Model-directed diagrams, narrated steps and rotatable wireframes implemented. The interactive code sandbox is planned. |
 | M7 Model router | Not started |
 | M8 Theme UI and polish | Five theme presets, settings navigation and floating walkthrough implemented. Onboarding and the edge workbench remain open. |
 | M9 Rider profile | Not started |
@@ -119,6 +119,16 @@ that folder resets it. API keys are separate: remove them in Settings or in Wind
 Manager, where new entries appear as `Buddy/apikey/<provider>/<origin>`. After upgrading
 from provider-only key storage, save your key once for the intended server. The old entry
 can be removed in Credential Manager.
+
+## Try an illustrated explanation
+
+Type or speak any of these prompts with a chat model connected.
+
+- “Draw a right triangle with legs 5 and 12. Explain the third side.” Then ask “Double both legs and update the labels.”
+- “Diagram how a click travels through an event queue to a handler.”
+- “Draw a rotatable tetrahedron and label its local axes.” Use the rotation buttons on the canvas to inspect it.
+
+The model supplies short explanations and drawing instructions. Buddy renders lines, paths, arrows, boxes, circles, labels and projected 3D wireframes. It can lay out process stages and calculate a right triangle's proportions and hypotenuse. Replay, stepping and turning the current wireframe are local operations. A follow-up question sends the current scene to the chat model. A failed drawing can trigger one additional model request. The selected model determines the content and accuracy of an explanation.
 
 ## Try a narrated pointer lesson
 

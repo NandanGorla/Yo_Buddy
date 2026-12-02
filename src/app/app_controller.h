@@ -17,7 +17,7 @@
 #include "core/credentials.h"
 #include "core/hotkey.h"
 #include "core/protocol.h"
-#include "core/pointer_lesson.h"
+#include "core/drawing_lesson.h"
 #include "core/settings.h"
 #include "core/theme.h"
 #include "providers/http.h"
@@ -165,7 +165,8 @@ private:
     std::optional<std::string> editable_key_name(std::string_view provider_id, std::string_view displayed_url);
 
     void flush_deltas(const std::string& request_id, DeltaBuffer& buffer);
-    void finish_chat(const std::string& request_id, const ChatResult& result);
+    void finish_chat(const std::string& request_id, const ChatResult& result, lesson::Walkthrough drawing,
+                     bool drawing_failed);
     void save_settings() const;
 
     Deps deps_;
@@ -173,7 +174,7 @@ private:
     theme::ThemeSet themes_;
 
     std::vector<ChatMessage> conversation_;   // user and assistant turns, oldest first
-    lesson::Steps lesson_steps_;
+    lesson::Walkthrough lesson_steps_;
     lesson::Steps pending_lesson_;
     bool allow_model_example_ = false;
     std::size_t lesson_index_ = 0;

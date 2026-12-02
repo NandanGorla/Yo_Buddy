@@ -227,6 +227,8 @@ nlohmann::json build_chat_request(const std::vector<ChatMessage>& messages,
     body["stream"] = true;
     body["stream_options"] = {{"include_usage", true}};
     if (options.max_output_tokens > 0) body["max_completion_tokens"] = options.max_output_tokens;
+    if (options.response_schema) body["response_format"] = {{"type","json_schema"},
+        {"json_schema",{{"name","buddy_drawing"},{"schema",*options.response_schema}}}};
 
     // Images attach to the newest user message.
     std::size_t last_user = messages.size();

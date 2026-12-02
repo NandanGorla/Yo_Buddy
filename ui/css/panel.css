@@ -19,6 +19,7 @@
 #scene .highlight { fill: var(--bd-surface-raised); stroke: var(--bd-border); stroke-width: 1.5; }
 #scene .circle, #scene .arrow, #ink polyline { fill: none; stroke: var(--bd-accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 #arrowhead path { fill: var(--bd-accent); }
+#scene .line { stroke: var(--bd-text); stroke-width: 2.5; stroke-linecap: round; }
 #scene text { fill: var(--bd-text); font: 18px var(--bd-font-mono); dominant-baseline: text-before-edge; }
 .ink-tools { padding: 4px 8px; }
 #lesson-position { margin-right: auto; color: var(--bd-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
