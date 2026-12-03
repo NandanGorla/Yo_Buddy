@@ -1,0 +1,27 @@
+[
+  {
+    "id": "search",
+    "prompt": "Draw one binary search step looking for 10 in [2, 4, 6, 8, 10, 12, 14]. Show the midpoint and which values remain after comparing it with 10.",
+    "expected": "The diagram shows seven sorted values. The middle value is 8. The next interval keeps 10, 12 and 14 and excludes 8."
+  },
+  {
+    "id": "cycle",
+    "prompt": "Draw the water cycle in one step. Label evaporation, condensation and precipitation and show how water returns to the starting body of water.",
+    "expected": "Arrows show evaporation leading to condensation, precipitation returning water, and a closed route back to evaporation."
+  },
+  {
+    "id": "prism",
+    "prompt": "Draw a rotatable 3D triangular prism, tilted so I can see both triangular ends. Explain how the ends connect.",
+    "expected": "Two distinct triangular ends and three connecting edges, six vertices, nine edges. Rotating changes projection and preserves connectivity."
+  },
+  {
+    "id": "clock",
+    "prompt": "Draw an analog clock showing exactly three o'clock. Explain how I can tell which hand is which.",
+    "expected": "A common centre with a longer minute hand pointing up to 12 and a shorter hour hand pointing right to 3."
+  },
+  {
+    "id": "sets",
+    "prompt": "Draw a Venn diagram for sets A and B that partly overlap. Put an X only in their intersection and explain what X means.",
+    "expected": "Two distinct partially intersecting circles labelled A and B. The X is visibly inside both, with a caption explaining membership in both."
+  }
+]

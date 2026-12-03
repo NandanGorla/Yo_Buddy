@@ -369,6 +369,56 @@ TEST_CASE("drawing failures, cancellation and text-only requests leave model dat
     CHECK(h.of_type("chat.history").back().dump().find("buddy_canvas") == std::string::npos);
 }
 
+TEST_CASE("local drawing requests negotiate once and leave ordinary chat settings alone", "[controller][drawing]") {
+    Harness h("local-drawing-negotiation");
+    h.ui("settings.set_provider", {{"provider","local"},{"base_url","http://127.0.0.1:9931/v1"},
+                                   {"model","google/GEMMA-4-12B-it"}});
+    const std::string square = R"({"steps":[{"say":"A square.","draw":[["box",20,20,80,80]]}]})";
+    std::string prompt = "Draw a square.";
+    bool plain = false;
+    bool retry = false;
+    auto fail = [&](int status, const std::string& error) {
+        h.transport.status = status;
+        h.transport.content_type = "application/json";
+        h.transport.chunks = {json{{"error", {{"message", error}}}}.dump()};
+    };
+    SECTION("ordinary chat") {
+        plain = true;
+        prompt = "Hello";
+        script_openai_reply(h.transport, {"Hello"});
+    }
+    SECTION("valid structured scene") {
+        script_openai_reply(h.transport, {square});
+    }
+    SECTION("an unsupported schema is retried once without the extension fields") {
+        retry = true;
+        fail(500, "JSON schema error: schema must be an object");
+        h.transport.on_request = [&](int call) {
+            if (call == 2) {
+                h.transport.status = 200;
+                h.transport.content_type = "text/event-stream";
+                script_openai_reply(h.transport, {"```json\n" + square + "\n```"});
+            }
+        };
+    }
+    SECTION("a busy server is not retried") { fail(500, "backend busy"); }
+    SECTION("a missing model is not retried") { fail(404, "model not found"); }
+    h.ui("chat.send", {{"request_id","r1"},{"text",prompt}});
+    REQUIRE(h.wait_for_reply());
+    REQUIRE(h.transport.calls == (retry ? 2 : 1));
+    const auto body = h.last_request_body();
+    CHECK(body.contains("response_format") == (!retry && !plain));
+    CHECK(body.contains("reasoning_budget_tokens") == (!retry && !plain));
+    if (plain) CHECK_FALSE(body.contains("max_completion_tokens"));
+    else CHECK(body.at("max_completion_tokens") == 2048);
+    if (!plain && !retry) CHECK(body.at("reasoning_budget_tokens") == 1024);
+    CHECK(h.has("chat.error") == (h.transport.status >= 400));
+    if (!plain && h.transport.status == 200) {
+        REQUIRE(h.has("lesson.state"));
+        CHECK(h.of_type("lesson.state").back()["caption"] == "A square.");
+    }
+}
+
 TEST_CASE("a chat example advances its desktop drawing after real Kokoro playback", "[.lesson-desktop]") {
     std::atomic<int> played{0};
     std::atomic<bool> used_prepared{false};

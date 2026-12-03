@@ -1,5 +1,6 @@
 #include "providers/openai_compat.h"
 
+#include <algorithm>
 #include <map>
 
 #include "core/text.h"
@@ -227,8 +228,24 @@ nlohmann::json build_chat_request(const std::vector<ChatMessage>& messages,
     body["stream"] = true;
     body["stream_options"] = {{"include_usage", true}};
     if (options.max_output_tokens > 0) body["max_completion_tokens"] = options.max_output_tokens;
-    if (options.response_schema) body["response_format"] = {{"type","json_schema"},
-        {"json_schema",{{"name","buddy_drawing"},{"schema",*options.response_schema}}}};
+    if (options.response_schema) {
+        body["response_format"] = {{"type","json_schema"},
+            {"json_schema",{{"name","buddy_drawing"},{"schema",*options.response_schema}}}};
+        // This option is supplied only for local drawing plans. Ordinary chat keeps
+        // the user's reasoning settings, including on the same llama.cpp server.
+        const auto model = text::to_lower_ascii(options.model);
+        for (const std::string_view family : {"gemma-4", "gemma4"}) {
+            const auto at = model.find(family);
+            if (at == model.npos) continue;
+            const auto end = at + family.size();
+            if (end == model.size() || !text::is_ascii_alnum(model[end])) {
+                // Leave room for the scene after the server's optional thinking phase.
+                body["reasoning_budget_tokens"] = options.max_output_tokens > 0
+                    ? std::min(1024, options.max_output_tokens / 2) : 1024;
+                break;
+            }
+        }
+    }
 
     // Images attach to the newest user message.
     std::size_t last_user = messages.size();

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include <functional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -25,10 +26,12 @@ public:
     // What was asked.
     HttpRequest last_request;
     int calls = 0;
+    std::function<void(int)> on_request;
 
     HttpResponse send(const HttpRequest& request, const HttpHandlers& handlers, std::stop_token stop) override {
         last_request = request;
         ++calls;
+        if (on_request) on_request(calls);
 
         HttpResponse response;
         if (outcome != HttpOutcome::Completed) {

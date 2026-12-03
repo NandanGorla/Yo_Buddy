@@ -794,10 +794,10 @@ std::optional<AppController::ChatRefusal> AppController::begin_chat(const std::s
     const bool allow_drawing = pending_lesson_.empty() && !lesson::text_only(text);
     const bool request_drawing = allow_drawing && lesson::asks_to_draw(text,current && current->source.is_object());
     const bool plan_only = request_drawing && !allow_model_example_;
-    if (allow_drawing) instruction += kCanvasPrompt;
-    if (plan_only) instruction += "\nFor this drawing request the app is in JSON mode. Return only the JSON object "
-        "{\"steps\":[{\"say\":\"...\",\"draw\":[...]}]}. No tags, code fences or prose outside the object. "
-        "The say sentences are your spoken and written explanation. Honor the requested number of steps.";
+    if (allow_drawing) {
+        instruction += plan_only ? kCanvasPlanFormat : kCanvasChatFormat;
+        instruction += kCanvasPrompt;
+    }
     if (!pending_lesson_.empty()) {
         instruction += "\nBuddy will draw and narrate this pointer example. Use these same variables and values in your answer.\n";
         for (const auto& var : pending_lesson_.front().memory.cells)
@@ -820,7 +820,12 @@ std::optional<AppController::ChatRefusal> AppController::begin_chat(const std::s
     ChatOptions options;
     options.model = provider.model;
     options.max_output_tokens = provider.max_output_tokens;
-    if (plan_only && provider.id == "local") options.response_schema = lesson::drawing_schema();
+    if (plan_only && provider.id == "local") {
+        options.response_schema = lesson::drawing_schema();
+        constexpr int drawing_token_limit = 2048;
+        options.max_output_tokens = options.max_output_tokens > 0
+            ? std::min(options.max_output_tokens, drawing_token_limit) : drawing_token_limit;
+    }
     std::vector<ImageInput> images;
     if (!capture_id.empty()) {
         images.push_back(std::move(capture->image));
@@ -878,8 +883,11 @@ std::optional<AppController::ChatRefusal> AppController::begin_chat(const std::s
             publish(stream.finish());
             lesson::Walkthrough drawing;
             bool failed = false;
+            const auto format_error = text::to_lower_ascii(result.message);
             const bool rejected_format = options.response_schema &&
-                (result.status == ChatStatus::BadRequest || result.status == ChatStatus::ServerError);
+                (result.http_status == 400 || result.http_status == 422 || result.status == ChatStatus::ServerError) &&
+                (format_error.find("json schema") != format_error.npos || format_error.find("json_schema") != format_error.npos ||
+                 format_error.find("response_format") != format_error.npos || format_error.find("reasoning_budget_tokens") != format_error.npos);
             if (allow_drawing && (result.status == ChatStatus::Ok || rejected_format) && !stop.stop_requested()) {
                 if (!rejected_format && result.stop_reason != "length" && result.stop_reason != "max_tokens")
                     drawing = lesson::parse_drawing(plan_only ? std::string_view(raw_plan) : stream.plan());
