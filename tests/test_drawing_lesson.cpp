@@ -229,6 +229,27 @@ TEST_CASE("only a single focused list binds the local drawing schema to its item
     CHECK(command_schema("Draw [2,4,6] in order and also draw a tree. Highlight the middle value.").contains("anyOf"));
 }
 
+TEST_CASE("a focused ordered range cannot contradict its directional caption", "[lesson][drawing]") {
+    const std::string question =
+        R"(Draw the ordered list ["A","B","C","D","E"] and show the remaining items after the pivot.)";
+    auto plan = [](const char* caption, int first, int last) {
+        return json{{"steps",json::array({{
+            {"say",caption},{"draw",json::array({json{"sequence",{"A","B","C","D","E"},2,"Pivot",first,last,"Remaining"}})}
+        }})}}.dump();
+    };
+    std::string issue;
+    const char* right = "The remaining items are to the right of the pivot.";
+    const char* left = "Keep the items to the left of the pivot.";
+    CHECK(buddy::lesson::parse_drawing(plan(right,0,4),question,&issue).empty());
+    CHECK(issue.find("after the focus") != std::string::npos);
+    CHECK_FALSE(buddy::lesson::parse_drawing(plan(right,3,4),question,&issue).empty());
+    CHECK(buddy::lesson::parse_drawing(plan(left,0,2),question,&issue).empty());
+    CHECK(issue.find("before the focus") != std::string::npos);
+    CHECK_FALSE(buddy::lesson::parse_drawing(plan(left,0,1),question,&issue).empty());
+    CHECK_FALSE(buddy::lesson::parse_drawing(plan("Highlight the whole list.",0,4),question,&issue).empty());
+    CHECK_FALSE(buddy::lesson::parse_drawing(plan("Show labels to the right of the pivot.",0,4),question,&issue).empty());
+}
+
 TEST_CASE("binary-search sequence includes every remaining value without overlapping labels", "[lesson][drawing]") {
     const json command = {"sequence",{"2","4","6","8","10","12","14"},
                           3,"Midpoint",4,6,"Remaining"};

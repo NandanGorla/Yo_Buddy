@@ -862,6 +862,33 @@ Walkthrough parse_drawing(std::string_view plan, std::string_view question, std:
         const auto& commands = result.front().source.at("draw");
         if (result.size() != 1 || commands.size() != 1 || commands[0][0] != "sequence" || commands[0][1] != items)
             return fail("Use one sequence command with the supplied items in order. Set its focus and inclusive range indices.");
+
+        // A well-formed range can still contradict its own narration. Only
+        // enforce a side when the caption explicitly puts the selection there.
+        const auto& row = commands[0];
+        const auto caption = text::to_lower_ascii(result.front().caption);
+        auto narrows_to = [&](std::string_view side) {
+            for (const auto* prefix : {"remaining items are to the ", "remaining values are to the ",
+                                      "keep the items to the ", "keep the values to the ",
+                                      "narrowed to the values to the ", "narrowed to the items to the ",
+                                      "remaining items lie to the ", "remaining values lie to the "}) {
+                for (const auto* focus : {"midpoint", "focus", "pivot", "middle"}) {
+                    auto claim = std::string(prefix) + std::string(side) + " of the " + focus;
+                    if (contains_non_negated_term(caption, {claim})) return true;
+                }
+            }
+            return false;
+        };
+        const bool right = narrows_to("right"), left = narrows_to("left");
+        if (right != left) {
+            const auto focus = row[2].get<size_t>();
+            const auto start = row[4].get<size_t>();
+            const auto end = row[5].get<size_t>();
+            if ((right && start <= focus) || (left && end >= focus))
+                return fail(right ?
+                    "The caption puts the remaining items to the right of the focus. Set both inclusive range indices after the focus index." :
+                    "The caption puts the remaining items to the left of the focus. Set both inclusive range indices before the focus index.");
+        }
     }
     for (size_t i = 0; i < result.size(); ++i) {
         const bool is_last = (i + 1 == result.size());
