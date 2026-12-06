@@ -671,7 +671,7 @@ void AppController::dismiss_lesson() {
     if (lesson_steps_.empty()) return;
     pause_lesson();
     lesson_steps_.clear();
-    if (deps_.draw_lesson) deps_.draw_lesson({});
+    if (deps_.draw_lesson) deps_.draw_lesson({}, {});
     if (deps_.show_caption) deps_.show_caption({});
     send(lesson_state());
 }
@@ -679,7 +679,7 @@ void AppController::dismiss_lesson() {
 void AppController::show_lesson_step() {
     pause_lesson();
     const auto& step = lesson_steps_[lesson_index_];
-    if (deps_.draw_lesson) deps_.draw_lesson(step.drawing);
+    if (deps_.draw_lesson) deps_.draw_lesson(step.drawing, step.frames);
     if (deps_.show_caption) deps_.show_caption(step.caption);
     lesson_playing_ = !settings_.muted && static_cast<bool>(deps_.narrate_lesson);
     send(lesson_state());
@@ -705,7 +705,7 @@ void AppController::on_message(const protocol::LessonControl& m) {
     if (m.action == "rotate_left" || m.action == "rotate_right") {
         auto& step = lesson_steps_[lesson_index_];
         if (lesson::rotate(step, m.action == "rotate_left" ? -15 : 15) && deps_.draw_lesson)
-            deps_.draw_lesson(step.drawing);
+            deps_.draw_lesson(step.drawing, {});
         return;
     }
     if (m.action == "pause") { pause_lesson(); return; }
@@ -790,12 +790,12 @@ std::optional<AppController::ChatRefusal> AppController::begin_chat(const std::s
     // Everything the worker needs is copied in, so it shares no mutable state with this thread.
     std::vector<ChatMessage> messages;
     messages.reserve(conversation_.size() + 1);
-    std::string instruction = kTutorSystemPrompt;
     const bool allow_drawing = pending_lesson_.empty() && !lesson::text_only(text);
     const bool request_drawing = allow_drawing && lesson::asks_to_draw(text,current && current->source.is_object());
     const bool plan_only = request_drawing && !allow_model_example_;
+    std::string instruction = plan_only ? kCanvasPlanFormat : kTutorSystemPrompt;
     if (allow_drawing) {
-        instruction += plan_only ? kCanvasPlanFormat : kCanvasChatFormat;
+        if (!plan_only) instruction += kCanvasChatFormat;
         instruction += kCanvasPrompt;
     }
     if (!pending_lesson_.empty()) {
@@ -821,7 +821,7 @@ std::optional<AppController::ChatRefusal> AppController::begin_chat(const std::s
     options.model = provider.model;
     options.max_output_tokens = provider.max_output_tokens;
     if (plan_only && provider.id == "local") {
-        options.response_schema = lesson::drawing_schema();
+        options.response_schema = lesson::drawing_schema(text);
         constexpr int drawing_token_limit = 2048;
         options.max_output_tokens = options.max_output_tokens > 0
             ? std::min(options.max_output_tokens, drawing_token_limit) : drawing_token_limit;
@@ -837,8 +837,8 @@ std::optional<AppController::ChatRefusal> AppController::begin_chat(const std::s
     worker_ = std::jthread(
         [this, alive = alive_, transport = deps_.transport, run_on_ui = deps_.run_on_ui,
          provider_id = provider.id, base_url = endpoint.url->to_string(), api_key = std::move(api_key), messages = std::move(messages),
-         images = std::move(images),
-         options, request_id, allow_drawing, request_drawing, plan_only, pointer_example = allow_model_example_](std::stop_token stop) {
+         images = std::move(images), displayed = allow_drawing && current ? current->source : nlohmann::json(nullptr),
+         options, request_id, question = text, allow_drawing, request_drawing, plan_only, pointer_example = allow_model_example_](std::stop_token stop) {
             auto buffer = std::make_shared<DeltaBuffer>();
 
             auto publish = [&](std::string_view piece) {
@@ -889,8 +889,10 @@ std::optional<AppController::ChatRefusal> AppController::begin_chat(const std::s
                 (format_error.find("json schema") != format_error.npos || format_error.find("json_schema") != format_error.npos ||
                  format_error.find("response_format") != format_error.npos || format_error.find("reasoning_budget_tokens") != format_error.npos);
             if (allow_drawing && (result.status == ChatStatus::Ok || rejected_format) && !stop.stop_requested()) {
+                std::string validation_error;
+                const std::string_view first_plan = plan_only ? std::string_view(raw_plan) : stream.plan();
                 if (!rejected_format && result.stop_reason != "length" && result.stop_reason != "max_tokens")
-                    drawing = lesson::parse_drawing(plan_only ? std::string_view(raw_plan) : stream.plan());
+                    drawing = lesson::parse_drawing(first_plan, question, &validation_error, displayed);
                 const bool has_pointer = pointer_example && !lesson::pointer_example_in_answer(answer_excerpt).empty();
                 failed = drawing.empty() && !has_pointer && (request_drawing || stream.started());
                 // Repair once using this turn's text. A reviewed screenshot is sent only once.
@@ -899,14 +901,20 @@ std::optional<AppController::ChatRefusal> AppController::begin_chat(const std::s
                     repair.back().text += "\nProvide the missing or corrected drawing now. Return only the complete "
                         "JSON object with a steps array. Use a single step if possible. Your explanation so far:\n" +
                         text::truncate_utf8(answer_excerpt,2496);
+                    if (!validation_error.empty()) {
+                        repair.back().text += "\nGeometric issue in previous drawing: " + validation_error;
+                        if (!first_plan.empty()) {
+                            repair.back().text += "\nPrevious JSON:\n" + text::truncate_utf8(first_plan, 2048);
+                        }
+                    }
                     std::string retry;
                     ChatSink collect{[&](std::string_view part) { collect_plan(retry,part); }};
                     auto repair_options = options;
-                    if (provider_id == "local" && !rejected_format) repair_options.response_schema = lesson::drawing_schema();
+                    if (provider_id == "local" && !rejected_format) repair_options.response_schema = lesson::drawing_schema(question);
                     else repair_options.response_schema.reset();
                     const auto corrected = provider_client->chat(repair, {}, {}, repair_options, collect, stop);
                     if (corrected.status == ChatStatus::Ok && corrected.stop_reason != "length" && corrected.stop_reason != "max_tokens")
-                        drawing = lesson::parse_drawing(retry);
+                        drawing = lesson::parse_drawing(retry, question, nullptr, displayed);
                     if (rejected_format) { result.status = corrected.status; result.stop_reason = corrected.stop_reason; result.message = corrected.message; }
                     failed = drawing.empty();
                     if (result.input_tokens && corrected.input_tokens) *result.input_tokens += *corrected.input_tokens;
@@ -969,6 +977,7 @@ void AppController::finish_chat(const std::string& request_id, const ChatResult&
     allow_model_example_ = false;
     if (result.status == ChatStatus::Ok || result.status == ChatStatus::Cancelled) {
         if (!pending_lesson_.empty()) drawing = lesson::illustrate_pointer(std::exchange(pending_lesson_,{}));
+        if (drawing.empty() || result.status == ChatStatus::Cancelled) dismiss_lesson();
         if (result.status == ChatStatus::Ok && !drawing.empty()) {
             lesson_steps_ = std::move(drawing);
             lesson_index_ = 0;
@@ -978,7 +987,6 @@ void AppController::finish_chat(const std::string& request_id, const ChatResult&
             if (drawing_failed)
                 send_to_view(ViewId::Main, protocol::host_error("drawing_failed",
                     "Buddy could not draw this explanation. Try asking for a simpler diagram."));
-            else dismiss_lesson();
             const std::string overlay = caption::for_overlay(spoken_reply);
             if (!overlay.empty() && (settings_.captions_first || active_voice_request_) && deps_.show_caption)
                 deps_.show_caption(overlay);
@@ -989,6 +997,7 @@ void AppController::finish_chat(const std::string& request_id, const ChatResult&
         }
         send_to_view(ViewId::Main, protocol::chat_done(request_id, result.stop_reason, result.input_tokens, result.output_tokens));
     } else {
+        dismiss_lesson();
         log::warn(std::string("chat failed: ") + to_code(result.status) + ", HTTP " +
                   std::to_string(result.http_status));
         send_to_view(ViewId::Main, protocol::chat_error(request_id, to_code(result.status), result.message));

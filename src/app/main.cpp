@@ -145,8 +145,8 @@ public:
         deps.open_main = [this](bool settings) { open_main(settings); };
         deps.open_panel = [this] { if (panel_) panel_->show_at_cursor(); };
         deps.speak = [this](std::string text) { speak(std::move(text)); };
-        deps.draw_lesson = [this](std::vector<overlay::Command> commands) {
-            if (panel_) panel_->set_drawing(commands);
+        deps.draw_lesson = [this](const overlay::Drawing& commands, const std::vector<overlay::Drawing>& frames) {
+            if (panel_) panel_->set_drawing(commands, frames);
         };
         deps.reveal_drawing = [this] { if (panel_ && !panel_->visible()) panel_->show_at_cursor(false); };
         deps.narrate_lesson = [this](std::string sentence, std::string next, std::function<void(bool)> finished) {

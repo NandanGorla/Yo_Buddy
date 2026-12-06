@@ -245,7 +245,7 @@ TEST_CASE("pointer chat draws and narrates each verified step, including spoken 
     int reveals = 0;
     h.make_controller([&](auto& deps) {
         deps.reveal_drawing = [&] { ++reveals; };
-        deps.draw_lesson = [&](auto commands){ drawings.push_back(std::move(commands)); };
+        deps.draw_lesson = [&](auto commands, const auto&){ drawings.push_back(std::move(commands)); };
         deps.narrate_lesson = [&](auto sentence, auto, auto done) {
             h.spoken.push_back(std::move(sentence));
             endings.push_back(std::move(done));
@@ -305,7 +305,7 @@ TEST_CASE("illustrated chat uses a model scene, updates it from voice and rotate
     std::vector<overlay::Command> scene;
     int reveals = 0;
     h.make_controller([&](auto& deps) {
-        deps.draw_lesson = [&](auto commands) { scene = std::move(commands); };
+        deps.draw_lesson = [&](auto commands, const auto&) { scene = std::move(commands); };
         deps.reveal_drawing = [&] { ++reveals; };
         deps.narrate_lesson = [&](auto caption, auto, auto) { h.spoken.push_back(caption); };
     });
@@ -318,6 +318,9 @@ TEST_CASE("illustrated chat uses a model scene, updates it from voice and rotate
     CHECK(reveals == 1);
     REQUIRE(scene.size() == 3);
     CHECK(h.spoken.back() == "Follow evaporation.");
+    const auto system_prompt = h.last_request_body()["system"].get<std::string>();
+    CHECK(system_prompt.find(R"(["sequence",)") != std::string::npos);
+    CHECK(system_prompt.find(R"(["arrow",)") != std::string::npos);
     CHECK(json(h.of_type("chat.delta")).dump().find("buddy_canvas") == std::string::npos);
     h.sent.clear();
     script_reply(h.transport, {"Try rotating it.<buddy_canvas>",
@@ -419,6 +422,115 @@ TEST_CASE("local drawing requests negotiate once and leave ordinary chat setting
     }
 }
 
+TEST_CASE("an unsuccessful or cancelled drawing clears the previous model scene", "[controller][drawing]") {
+    Harness h("drawing-clear-old");
+    std::vector<overlay::Command> visible;
+    h.make_controller([&](auto& deps) { deps.draw_lesson = [&](auto shapes, const auto&) { visible = std::move(shapes); }; });
+    h.ui("settings.set_provider", {{"provider","local"},{"base_url","http://127.0.0.1:9931/v1"},{"model","fixture"}});
+    script_openai_reply(h.transport, {R"({"steps":[{"say":"Start here.","draw":[["circle",40,40,15]]}]})"});
+    h.ui("chat.send", {{"request_id","first"},{"text","Draw a circle."}});
+    REQUIRE(h.wait_for_reply());
+    REQUIRE_FALSE(visible.empty());
+    h.sent.clear();
+    SECTION("invalid replacement") {
+        script_openai_reply(h.transport, {"{}"});
+        h.ui("chat.send", {{"request_id","next"},{"text","Draw a different diagram."}});
+    }
+    SECTION("cancelled replacement") {
+        h.transport.block_after_first_chunk = true;
+        h.ui("chat.send", {{"request_id","next"},{"text","Draw a different diagram."}});
+        h.ui("chat.cancel", {{"request_id","next"}});
+    }
+    SECTION("disconnected server") {
+        h.transport.outcome = HttpOutcome::ConnectFailed;
+        h.ui("chat.send", {{"request_id","next"},{"text","Draw a different diagram."}});
+    }
+    REQUIRE(h.wait_for_reply());
+    CHECK(visible.empty());
+}
+
+TEST_CASE("a hand-placed range uses one bounded sequence repair", "[controller][drawing]") {
+    std::ifstream file(std::filesystem::path(BUDDY_SOURCE_DIR) / "docs/verification/m2.1/dec05-retest/results.json");
+    REQUIRE(file.is_open());
+    const auto cases = json::parse(file).at("cases");
+    const auto saved = std::find_if(cases.begin(), cases.end(), [](const json& entry) {
+        return entry.at("id") == "search";
+    });
+    REQUIRE(saved != cases.end());
+    const auto original = json{{"steps",saved->at("steps")}}.dump();
+    const auto question = saved->at("prompt").get<std::string>();
+    const std::string row = R"({"steps":[{"say":"Keep the final three values.","draw":[["sequence",["2","4","6","8","10","12","14"],3,"Midpoint",4,6,"Remaining"]]}]})";
+    const std::string square = R"({"steps":[{"say":"A square.","draw":[["box",20,20,20,20]]}]})";
+
+    Harness h("ordered-range-repair");
+    std::vector<overlay::Command> visible;
+    h.make_controller([&](auto& deps) { deps.draw_lesson = [&](auto shapes, const auto&) { visible = std::move(shapes); }; });
+    h.ui("settings.set_provider", {{"provider","local"},{"base_url","http://127.0.0.1:9931/v1"},{"model","fixture"}});
+    std::string repair;
+    SECTION("an inclusive range renders") { repair = row; }
+    SECTION("a backend ignoring the repair schema cannot display a replacement shape") { repair = square; }
+    h.transport.on_request = [&](int call) { script_openai_reply(h.transport, {call == 1 ? original : repair}); };
+    h.ui("chat.send", {{"request_id","range"},{"text",question}});
+    REQUIRE(h.wait_for_reply());
+    REQUIRE(h.transport.calls == 2);
+    const auto schema = h.last_request_body().at("response_format").at("json_schema").at("schema");
+    const auto& draw = schema.at("properties").at("steps").at("items").at("properties").at("draw");
+    REQUIRE(draw.at("items").at("prefixItems").at(0).at("const") == "sequence");
+    CHECK(draw.at("maxItems") == 1);
+    CHECK(visible.empty() == (repair == square));
+    CHECK(h.has("host.error") == (repair == square));
+}
+
+TEST_CASE("controller: an overlap relation failure triggers bounded repair and only renders valid shared geometry", "[controller][drawing]") {
+    const std::string touching_bad = R"({"steps":[{"say":"The 'X' represents the intersection of sets A and B, common to both.","draw":[["circle",200,176,90],["circle",380,176,90],["text",120,250,"A"],["text",430,250,"B"],["text",280,160,"X"]]}]})";
+    const std::string overlapping_good = R"({"steps":[{"say":"X is inside the shared coverage area of both A and B.","draw":[["circle",240,176,90],["circle",336,176,90],["text",170,167,"A"],["text",390,167,"B"],["text",283,167,"X"]]}]})";
+
+    SECTION("repair succeeds with diagnostic feedback") {
+        Harness h("overlap-repaired");
+        std::vector<overlay::Command> visible;
+        h.make_controller([&](auto& deps) { deps.draw_lesson = [&](auto shapes, const auto&) { visible = std::move(shapes); }; });
+        h.ui("settings.set_provider", {{"provider","local"},{"base_url","http://127.0.0.1:9931/v1"},{"model","fixture"}});
+        h.transport.on_request = [&](int call) {
+            script_openai_reply(h.transport, {call == 1 ? touching_bad : overlapping_good});
+        };
+        h.ui("chat.send", {{"request_id","cov"},{"text","Draw two overlapping coverage areas A and B and put X inside both."}});
+        REQUIRE(h.wait_for_reply());
+        CHECK(h.transport.calls == 2);
+        CHECK(h.last_request_body().dump().find("180 units apart") != std::string::npos);
+        CHECK(h.of_type("host.error").empty());
+        REQUIRE(visible.size() == 5);
+    }
+
+    SECTION("exhausted repair keeps contradictory geometry off the canvas") {
+        Harness h("overlap-failed");
+        std::vector<overlay::Command> visible;
+        h.make_controller([&](auto& deps) { deps.draw_lesson = [&](auto shapes, const auto&) { visible = std::move(shapes); }; });
+        h.ui("settings.set_provider", {{"provider","local"},{"base_url","http://127.0.0.1:9931/v1"},{"model","fixture"}});
+        h.transport.on_request = [&](int) {
+            script_openai_reply(h.transport, {touching_bad});
+        };
+        h.ui("chat.send", {{"request_id","cov-fail"},{"text","Draw two overlapping coverage areas A and B and put X inside both."}});
+        REQUIRE(h.wait_for_reply());
+        CHECK(h.transport.calls == 2);
+        CHECK(visible.empty());
+        REQUIRE(h.has("host.error"));
+        CHECK(h.of_type("host.error").back()["code"] == "drawing_failed");
+    }
+
+    SECTION("intentional touching circles succeed without repair") {
+        Harness h("touching-preserved");
+        std::vector<overlay::Command> visible;
+        h.make_controller([&](auto& deps) { deps.draw_lesson = [&](auto shapes, const auto&) { visible = std::move(shapes); }; });
+        h.ui("settings.set_provider", {{"provider","local"},{"base_url","http://127.0.0.1:9931/v1"},{"model","fixture"}});
+        script_openai_reply(h.transport, {R"({"steps":[{"say":"Two circles touching at a single point.","draw":[["circle",200,176,90],["circle",380,176,90]]}]})"});
+        h.ui("chat.send", {{"request_id","touch"},{"text","Draw two circles that touch at one point without overlapping."}});
+        REQUIRE(h.wait_for_reply());
+        CHECK(h.transport.calls == 1);
+        CHECK(h.of_type("host.error").empty());
+        REQUIRE(visible.size() == 2);
+    }
+}
+
 TEST_CASE("a chat example advances its desktop drawing after real Kokoro playback", "[.lesson-desktop]") {
     std::atomic<int> played{0};
     std::atomic<bool> used_prepared{false};
@@ -430,7 +542,7 @@ TEST_CASE("a chat example advances its desktop drawing after real Kokoro playbac
     REQUIRE(window.create());
     Harness h("pointer-desktop");
     h.make_controller([&](auto& deps) {
-        deps.draw_lesson = [&](auto drawing) {
+        deps.draw_lesson = [&](auto drawing, const auto&) {
             window.set_commands(std::move(drawing));
             UpdateWindow(window.hwnd());
         };

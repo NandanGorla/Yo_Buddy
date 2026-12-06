@@ -58,7 +58,7 @@ HWND PanelWindow::capture_target_window() const {
     return GetForegroundWindow();
 }
 
-void PanelWindow::set_drawing(const std::vector<overlay::Command>& commands) {
+static nlohmann::json serialize_shapes(const overlay::Drawing& commands) {
     nlohmann::json shapes = nlohmann::json::array();
     for (const auto& command : commands) {
         shapes.push_back(std::visit([](const auto& s) -> nlohmann::json {
@@ -76,7 +76,16 @@ void PanelWindow::set_drawing(const std::vector<overlay::Command>& commands) {
             }
         }, command));
     }
-    drawing_ = protocol::make_message("canvas.scene", {{"shapes", std::move(shapes)}});
+    return shapes;
+}
+
+void PanelWindow::set_drawing(const overlay::Drawing& commands, const std::vector<overlay::Drawing>& frames) {
+    nlohmann::json payload = {{"shapes", serialize_shapes(commands)}};
+    if (!frames.empty()) {
+        auto& snapshots = payload["frames"] = nlohmann::json::array();
+        for (const auto& frame : frames) snapshots.push_back(serialize_shapes(frame));
+    }
+    drawing_ = protocol::make_message("canvas.scene", payload);
     if (page_ready_) post(drawing_);
 }
 

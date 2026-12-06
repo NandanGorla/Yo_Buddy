@@ -44,7 +44,7 @@ public:
 
     void toggle();
     void show_at_cursor(bool activate = true);
-    void set_drawing(const std::vector<overlay::Command>& commands);
+    void set_drawing(const overlay::Drawing& commands, const std::vector<overlay::Drawing>& frames = {});
     void hide(bool restore_focus);
 
     bool visible() const { return visible_; }

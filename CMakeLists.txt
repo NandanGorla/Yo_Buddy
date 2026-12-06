@@ -26,6 +26,7 @@ add_library(buddy_core STATIC
   src/core/overlay_commands.cpp
   src/core/pointer_lesson.cpp
   src/core/drawing_lesson.cpp
+  src/core/canvas_shape.cpp
   src/core/placement.cpp
   src/core/capture_policy.cpp
   src/core/protocol.cpp
@@ -138,6 +139,7 @@ if(BUDDY_BUILD_TESTS)
     tests/test_overlay_commands.cpp
     tests/test_pointer_lesson.cpp
     tests/test_drawing_lesson.cpp
+    tests/test_canvas_shape.cpp
     tests/test_placement.cpp
     tests/test_protocol.cpp
     tests/test_settings.cpp

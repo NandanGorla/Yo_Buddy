@@ -63,7 +63,7 @@ public:
         std::function<capture::FrameResult(const capture::TargetResult&, int, std::stop_token)> capture_frame = capture::capture_one;
 
         // Voice (M3). Optional as well.
-        std::function<void(std::vector<overlay::Command>)> draw_lesson;
+        std::function<void(const overlay::Drawing&, const std::vector<overlay::Drawing>&)> draw_lesson;
         // The next caption lets the local narrator synthesize one step ahead.
         std::function<void(std::string, std::string, std::function<void(bool)>)> narrate_lesson;
         std::function<void()> prepare_local_speech;

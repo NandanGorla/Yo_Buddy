@@ -192,9 +192,21 @@ function isCanvasShape(s) {
     coords.every(key => Number.isFinite(s[key])) && (s.type !== 'label' || isString(s.text, 512));
 }
 
+function isCanvasScene(p) {
+  if (!hasExactly(p, ['shapes']) && !hasExactly(p, ['shapes', 'frames'])) return false;
+  if (!Array.isArray(p.shapes) || p.shapes.length > 64 || !p.shapes.every(isCanvasShape)) return false;
+  if (!Object.hasOwn(p, 'frames')) return true;
+  if (!p.shapes.length || !Array.isArray(p.frames) || p.frames.length < 2 || p.frames.length > 9) return false;
+  return p.frames.every((frame, step) => Array.isArray(frame) && frame.length === p.shapes.length &&
+    frame.every((shape, index) => {
+      const final = p.shapes[index];
+      return isCanvasShape(shape) && shape.type === final.type &&
+        (step < p.frames.length - 1 || Object.keys(final).every(key => shape[key] === final[key]));
+    }));
+}
+
 const INCOMING = {
-  'canvas.scene': p => hasExactly(p, ['shapes']) && Array.isArray(p.shapes) &&
-    p.shapes.length <= 64 && p.shapes.every(isCanvasShape),
+  'canvas.scene': isCanvasScene,
   'speech.cloud_voices': (p) => hasExactly(p, ['voices', 'loading', 'error']) && isBool(p.loading) &&
     isString(p.error, 512) && Array.isArray(p.voices) && p.voices.every((v) =>
       hasExactly(v, ['id', 'name']) && isElevenVoice(v.id) && isString(v.name, 128)),

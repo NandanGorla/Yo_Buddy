@@ -45,6 +45,7 @@ struct Pulse {
 struct Backdrop { double x, y, width, height; };
 
 using Command = std::variant<Arrow, Circle, Highlight, Label, Pulse, Backdrop, Line>;
+using Drawing = std::vector<Command>;
 
 struct ParseResult {
     std::vector<Command> commands;
