@@ -12,6 +12,8 @@
 #include "core/caption.h"
 #include "core/log.h"
 #include "core/placement.h"
+#include "core/pointing_hint.h"
+#include "core/pointing_select.h"
 #include "core/text.h"
 #include "core/url.h"
 #include "providers/anthropic.h"
@@ -19,8 +21,263 @@
 #include "providers/openai_compat.h"
 #include "platform/capture_target.h"
 #include "platform/screen_capture.h"
+#include "platform/uia_grounder.h"
+#include "platform/win_text.h"
+#include <objbase.h>
 
 namespace buddy {
+
+namespace {
+std::unique_ptr<IChatProvider> make_chat_provider(std::string_view provider_id, IHttpTransport& transport,
+                                                  std::string base_url, std::string api_key) {
+    if (provider_id == "anthropic") {
+        return std::make_unique<AnthropicProvider>(
+            transport, AnthropicConfig{std::move(base_url), std::move(api_key), "2023-06-01"});
+    }
+    return std::make_unique<OpenAiCompatProvider>(
+        transport, OpenAiCompatConfig{std::move(base_url), std::move(api_key)});
+}
+
+bool has_window_class(HWND window, std::wstring_view wanted) {
+    wchar_t name[64]{};
+    const int count = GetClassNameW(window, name, static_cast<int>(std::size(name)));
+    return count > 0 && std::wstring_view(name, count) == wanted;
+}
+
+bool desktop_or_taskbar(HWND window) {
+    const HWND shell = GetShellWindow();
+    if (!window || !shell) return false;
+    if (window == shell) return true;
+    DWORD shell_pid = 0, pid = 0;
+    GetWindowThreadProcessId(shell, &shell_pid);
+    GetWindowThreadProcessId(window, &pid);
+    return shell_pid && shell_pid == pid && (has_window_class(window, L"WorkerW") ||
+        has_window_class(window, L"Shell_TrayWnd") || has_window_class(window, L"Shell_SecondaryTrayWnd"));
+}
+
+struct TaskbarHit {
+    HWND window = nullptr;
+    RECT bounds{};
+    POINT center{};
+    RECT icon{};
+    std::string label;
+};
+
+struct PointingCandidate {
+    int id = 0;
+    bool taskbar = false;
+    HWND window = nullptr;
+    RECT bounds{};
+    POINT center{};
+    RECT icon{};
+    std::string label;
+    std::string control;
+    std::string location;
+};
+
+POINT center_of(const RECT& r) {
+    return {r.left + (r.right - r.left) / 2, r.top + (r.bottom - r.top) / 2};
+}
+
+bool taskbar_point_visible(HWND window, const RECT& bounds, POINT point) {
+    RECT current{};
+    return IsWindowVisible(window) && GetWindowRect(window, &current) && EqualRect(&bounds, &current) &&
+        PtInRect(&current, point) && GetAncestor(WindowFromPoint(point), GA_ROOT) == window;
+}
+
+bool actionable_control(std::string_view control) {
+    return control == "Button" || control == "MenuItem" || control == "ListItem" ||
+           control == "TabItem" || control == "TreeItem" || control == "Link" ||
+           control == "Edit" || control == "CheckBox" || control == "RadioButton" ||
+           control == "ComboBox" || control == "Slider";
+}
+
+// Native buttons can still expose a bounded label when their UIA proxy is unavailable.
+BOOL CALLBACK collect_pointing_buttons(HWND child, LPARAM context) {
+    auto& out = *reinterpret_cast<std::vector<grounding::GroundedElement>*>(context);
+    if (out.size() >= 64) return FALSE;
+    wchar_t cls[96]{};
+    const int class_len = GetClassNameW(child, cls, static_cast<int>(std::size(cls)));
+    const auto style = GetWindowLongPtrW(child, GWL_STYLE);
+    if (!(style & WS_VISIBLE) || (style & WS_DISABLED) || class_len <= 0) return TRUE;
+    const std::wstring_view type(cls, static_cast<std::size_t>(class_len));
+    if (_wcsicmp(cls, L"Button") != 0 && !type.starts_with(L"WindowsForms10.BUTTON.")) return TRUE;
+    RECT rect{};
+    wchar_t name[128]{};
+    DWORD_PTR copied = 0;
+    if (!GetWindowRect(child, &rect) || rect.right <= rect.left || rect.bottom <= rect.top ||
+        !SendMessageTimeoutW(child, WM_GETTEXT, std::size(name), reinterpret_cast<LPARAM>(name),
+                             SMTO_ABORTIFHUNG | SMTO_BLOCK, 80, &copied) ||
+        copied == 0 || copied >= std::size(name)) return TRUE;
+    std::string label = win::narrow(std::wstring_view(name, copied));
+    std::erase(label, '&');
+    label = std::string(text::trim_ascii(label));
+    if (label.empty()) return TRUE;
+    out.push_back({static_cast<int>(out.size() + 1), std::move(label),
+                   static_cast<int>(rect.left), static_cast<int>(rect.top),
+                   static_cast<int>(rect.right - rect.left), static_cast<int>(rect.bottom - rect.top),
+                   "win32", "Button"});
+    return TRUE;
+}
+
+std::vector<PointingCandidate> collect_pointing_candidates(grounding::UiaGrounder& uia, HWND foreground,
+                                                           const RECT& fg_bounds,
+                                                           const std::vector<std::string>& exclusions,
+                                                           std::stop_token stop) {
+    constexpr std::size_t kActiveLimit = 48;
+    constexpr std::size_t kTotalLimit = 64;
+    std::vector<PointingCandidate> out;
+
+    if (!desktop_or_taskbar(foreground) && !stop.stop_requested() && GetForegroundWindow() == foreground) {
+        const auto dpi = GetDpiForWindow(foreground);
+        const auto title_height = GetSystemMetricsForDpi(SM_CYCAPTION, dpi) +
+                                  GetSystemMetricsForDpi(SM_CYFRAME, dpi);
+        const auto valid_active = [&](const grounding::GroundedElement& el) {
+            const POINT center{el.x + el.width / 2, el.y + el.height / 2};
+            return actionable_control(el.control) && !el.label.empty() && el.label.size() <= 100 &&
+                center.y >= fg_bounds.top + title_height && PtInRect(&fg_bounds, center) &&
+                GetAncestor(WindowFromPoint(center), GA_ROOT) == foreground;
+        };
+        auto append_active = [&](const grounding::GroundedElement& el) {
+            const RECT icon{el.x, el.y, el.x + el.width, el.y + el.height};
+            const bool duplicate = std::any_of(out.begin(), out.end(), [&](const PointingCandidate& existing) {
+                return !existing.taskbar && existing.label == el.label && existing.control == el.control &&
+                    EqualRect(&existing.icon, &icon);
+            });
+            if (!duplicate) {
+                out.push_back({0, false, foreground, fg_bounds, center_of(icon), icon,
+                               el.label, el.control, "active_window"});
+            }
+        };
+
+        for (const auto& el : uia.ground(foreground, nullptr, 0, 0, 0).elements) {
+            if (out.size() >= kActiveLimit) break;
+            if (valid_active(el)) append_active(el);
+        }
+        if (out.size() < kActiveLimit && !stop.stop_requested() && GetForegroundWindow() == foreground) {
+            std::vector<grounding::GroundedElement> native_buttons;
+            EnumChildWindows(foreground, collect_pointing_buttons, reinterpret_cast<LPARAM>(&native_buttons));
+            for (const auto& button : native_buttons) {
+                if (out.size() >= kActiveLimit) break;
+                if (valid_active(button)) append_active(button);
+            }
+        }
+    }
+
+    DWORD shell_pid = 0;
+    if (GetWindowThreadProcessId(GetShellWindow(), &shell_pid) && shell_pid) {
+        std::vector<HWND> bars;
+        for (const auto cls : {L"Shell_TrayWnd", L"Shell_SecondaryTrayWnd"}) {
+            HWND after = nullptr;
+            while ((after = FindWindowExW(nullptr, after, cls, nullptr)) && bars.size() < 16) {
+                DWORD pid = 0;
+                if (GetWindowThreadProcessId(after, &pid) && pid == shell_pid && IsWindowVisible(after))
+                    bars.push_back(after);
+            }
+        }
+
+        const HMONITOR preferred = MonitorFromWindow(foreground, MONITOR_DEFAULTTONULL);
+        struct BarEntry {
+            PointingCandidate candidate;
+            std::string dedup_key;
+            int priority = 3;
+        };
+        std::vector<BarEntry> bar_entries;
+
+        for (const HWND bar : bars) {
+            if (stop.stop_requested() || GetForegroundWindow() != foreground) return {};
+            RECT bar_bounds{};
+            const auto identity = capture::identify_window(bar);
+            if (!identity.ok() || capture::is_excluded(*identity.identity, exclusions) ||
+                !GetWindowRect(bar, &bar_bounds)) {
+                continue;
+            }
+            for (const auto& item : uia.taskbar_controls(bar)) {
+                std::string label;
+                int priority = 3;
+                if (item.source == "taskbar_start") {
+                    label = "Start";
+                    priority = 0;
+                } else if (item.source == "taskbar_search") {
+                    label = "Search";
+                    priority = 1;
+                } else if (item.source == "taskbar_clock") {
+                    label = "Clock";
+                    priority = 2;
+                } else if (item.source == "taskbar_app") {
+                    label = pointing::taskbar_app_name(item.label);
+                    priority = 3;
+                }
+                if (label.empty() || label.size() > 100) continue;
+                if (capture::is_excluded({"explorer.exe", label}, exclusions)) continue;
+
+                const RECT icon{item.x, item.y, item.x + item.width, item.y + item.height};
+                const POINT center = center_of(icon);
+                if (!taskbar_point_visible(bar, bar_bounds, center)) continue;
+
+                const std::string key = item.source + ":" + text::to_lower_ascii(label);
+                PointingCandidate cand{0, true, bar, bar_bounds, center, icon, label, item.control, "taskbar"};
+                const auto existing = std::find_if(bar_entries.begin(), bar_entries.end(),
+                                                   [&](const BarEntry& e) { return e.dedup_key == key; });
+                if (existing == bar_entries.end()) {
+                    bar_entries.push_back({std::move(cand), key, priority});
+                } else if (existing->candidate.window != bar && preferred) {
+                    const bool existing_pref = MonitorFromPoint(existing->candidate.center, MONITOR_DEFAULTTONULL) == preferred;
+                    const bool new_pref = MonitorFromPoint(center, MONITOR_DEFAULTTONULL) == preferred;
+                    if (!existing_pref && new_pref) existing->candidate = std::move(cand);
+                }
+            }
+        }
+
+        std::stable_sort(bar_entries.begin(), bar_entries.end(),
+                         [](const BarEntry& a, const BarEntry& b) { return a.priority < b.priority; });
+        for (auto& entry : bar_entries) {
+            if (out.size() >= kTotalLimit) break;
+            out.push_back(std::move(entry.candidate));
+        }
+    }
+
+    for (std::size_t i = 0; i < out.size(); ++i) out[i].id = static_cast<int>(i + 1);
+    return out;
+}
+// A native fallback handles buttons whose accessibility proxy does not expose a name.
+struct ActiveMatch {
+    std::optional<TaskbarHit> hit;
+    bool ambiguous = false;
+};
+
+ActiveMatch find_active_control(grounding::UiaGrounder& uia, HWND window, std::string_view goal) {
+    RECT bounds{};
+    if (!GetWindowRect(window, &bounds)) return {};
+    const auto qualified = [&](const grounding::GroundedElement& e) {
+        const auto center = POINT{e.x + e.width/2, e.y + e.height/2};
+        return PtInRect(&bounds, center) && GetAncestor(WindowFromPoint(center), GA_ROOT) == window &&
+            (e.control == "Button" || e.control == "MenuItem" || e.control == "ListItem" ||
+             e.control == "TabItem" || e.control == "TreeItem" || e.control == "Link" || e.control == "Edit" ||
+             e.control == "CheckBox" || e.control == "RadioButton" || e.control == "ComboBox" || e.control == "Slider");
+    };
+    auto matches = uia.named_controls(window, goal);
+    std::erase_if(matches, [&](const auto& e) { return !qualified(e); });
+    if (matches.empty()) {
+        std::vector<grounding::GroundedElement> buttons;
+        EnumChildWindows(window, collect_pointing_buttons, reinterpret_cast<LPARAM>(&buttons));
+        const auto wanted = text::to_lower_ascii(std::string(goal));
+        for (auto& e : buttons) {
+            auto label = e.label;
+            std::erase(label, '&'); // Win32 keyboard accelerator
+            if (text::to_lower_ascii(std::string(text::trim_ascii(label))) == wanted && qualified(e)) {
+                e.label = std::move(label);
+                matches.push_back(std::move(e));
+            }
+        }
+    }
+    if (matches.size() != 1) return {{}, matches.size() > 1};
+    const auto& e = matches.front();
+    const RECT icon{e.x,e.y,e.x+e.width,e.y+e.height};
+    return {TaskbarHit{window,bounds,center_of(icon),icon,e.label}, false};
+}
+
+}  // namespace
 
 using json = nlohmann::json;
 
@@ -149,7 +406,7 @@ void AppController::send_state() const {
                               {"muted", settings_.muted},
                               {"voice",
                                {{"base_url", settings_.voice_base_url},
-                                {"model", settings_.voice_model}}},
+                                {"model", settings_.voice_model}, {"mode", settings_.voice_mode}}},
                               {"speech",
                                {{"voice", settings_.speech_voice}, {"rate", settings_.speech_rate},
                                 {"provider", settings_.speech_provider}, {"eleven_voice", settings_.eleven_voice},
@@ -288,15 +545,87 @@ void AppController::on_message(const protocol::CaptureResolve& decision) {
 }
 
 void AppController::on_message(const protocol::GuidanceStart& m) {
-    log::info("guidance: start requested, goal=" + m.goal);
+    const HWND anchor = GetForegroundWindow();
+    // A WebView-supplied HWND is never authority to inspect another window.
+    if (m.target_hwnd && reinterpret_cast<HWND>(m.target_hwnd) != anchor) {
+        send(protocol::guidance_error("wrong_window", "Keep the target window in front."));
+        return;
+    }
+    start_named_guidance(m.goal, anchor);
 }
 
 void AppController::on_message(const protocol::GuidanceNext&) {
-    log::info("guidance: next requested");
+    advance_named_guidance(GetForegroundWindow());
 }
 
 void AppController::on_message(const protocol::GuidanceStop&) {
-    log::info("guidance: stop requested");
+    stop_named_guidance("stopped");
+}
+
+void AppController::start_named_guidance(std::string_view labels, HWND anchor) {
+    if (busy_) {
+        report_voice_point_failure("Buddy is busy", "Wait for the current request before starting a guide.");
+        return;
+    }
+    NamedGuide guide;
+    guide.anchor = anchor;
+    if (!anchor || capture::is_buddy_window(anchor) || anchor != GetForegroundWindow() ||
+        !GetWindowThreadProcessId(anchor, &guide.process) || !guide.process) {
+        report_voice_point_failure("Keep the target app open", "Start guidance with the app you want to use in front.");
+        return;
+    }
+    while (!labels.empty() && guide.labels.size() < 8) {
+        const auto separator = text::to_lower_ascii(labels).find(" then ");
+        auto label = text::trim_ascii(labels.substr(0, separator));
+        while (!label.empty() && (label.ends_with(",") || label.ends_with(".") || label.ends_with("?"))) label.remove_suffix(1);
+        label = text::trim_ascii(label);
+        if (label.empty() || label.size() > 80) break;
+        guide.labels.emplace_back(label);
+        if (separator == std::string_view::npos) { labels = {}; break; }
+        labels.remove_prefix(separator + 6);
+        if (labels.empty()) { guide.labels.clear(); break; }
+    }
+    if (guide.labels.empty() || !labels.empty()) {
+        report_voice_point_failure("Name the steps", "Name up to eight visible controls, separated by 'then'.");
+        return;
+    }
+    named_guide_ = std::move(guide);
+    run_named_guidance_step();
+}
+
+void AppController::run_named_guidance_step() {
+    if (!named_guide_ || busy_) return;
+    auto& guide = *named_guide_;
+    guide.shown = false;
+    begin_named_guide_step("guide_" + std::to_string(next_voice_request_++),
+                           guide.labels[guide.index], guide.anchor);
+}
+
+void AppController::advance_named_guidance(HWND anchor) {
+    if (!named_guide_ || busy_) return;
+    auto& guide = *named_guide_;
+    DWORD owner = 0;
+    if (!anchor || anchor != guide.anchor || GetForegroundWindow() != anchor ||
+        !GetWindowThreadProcessId(anchor, &owner) || owner != guide.process) {
+        stop_named_guidance("window_changed");
+        report_voice_point_failure("Window changed", "Start again with the target window in front.");
+        return;
+    }
+    if (guide.shown && ++guide.index == guide.labels.size()) {
+        stop_named_guidance("steps_finished");
+        if (deps_.show_caption) deps_.show_caption("Guide finished");
+        if (!settings_.muted && deps_.speak) deps_.speak("That was the last step.");
+        return;
+    }
+    run_named_guidance_step();
+}
+
+void AppController::stop_named_guidance(std::string_view reason) {
+    if (!named_guide_) return;
+    named_guide_.reset();
+    if (busy_ && active_request_.starts_with("guide_")) worker_.request_stop();
+    if (deps_.stop_pointing) deps_.stop_pointing();
+    send(protocol::guidance_done(reason));
 }
 
 void AppController::send_history() const {
@@ -356,10 +685,144 @@ void AppController::set_muted(bool muted) {
     send_state();
 }
 
-void AppController::submit_voice_text(std::string_view spoken) {
+void AppController::report_voice_point_failure(std::string_view cue, std::string_view detail) const {
+    if (deps_.show_caption) deps_.show_caption(std::string(cue));
+    send(protocol::voice_state("error", std::string(detail)));
+}
+
+void AppController::invalidate_pointing() {
+    ++pointing_generation_;
+    if (busy_ && active_pointing_) worker_.request_stop();
+}
+
+void AppController::begin_named_guide_step(const std::string& request_id, std::string label, HWND anchor) {
+    if (busy_) {
+        report_voice_point_failure("Buddy is busy", "Wait for the current request to finish and try again.");
+        return;
+    }
+    if (label.empty() || label.size() > 100) {
+        report_voice_point_failure("Name the steps", "Name up to eight visible controls, separated by 'then'.");
+        return;
+    }
+    const HWND current = GetForegroundWindow();
+    const auto target = capture::resolve_target(anchor, false);
+    if (!target.ok() || !target.window || current != anchor) {
+        report_voice_point_failure("Keep the target app open", "Keep the target app or desktop in front and try again.");
+        return;
+    }
+    if (!deps_.run_on_ui || !deps_.point_companion) {
+        report_voice_point_failure("Pointing unavailable", "The pointing overlay is unavailable.");
+        return;
+    }
+    const HWND foreground = target.window;
+    const auto identity = capture::identify_window(foreground);
+    if (!identity.ok() || capture::is_excluded(*identity.identity, settings_.capture_exclusions)) {
+        report_voice_point_failure("Pointing unavailable", "That window is unavailable or excluded.");
+        return;
+    }
+    if (deps_.stop_pointing) deps_.stop_pointing();
+    if (worker_.joinable()) worker_.join();
+    if (deps_.show_caption) deps_.show_caption("Looking");
+    busy_ = true;
+    active_pointing_ = true;
+    active_request_ = request_id;
+    const auto generation = pointing_generation_;
+    worker_ = std::jthread([this, alive = alive_, post = deps_.run_on_ui, request_id, foreground, generation,
+        label = std::move(label)](std::stop_token stop) {
+        std::optional<TaskbarHit> hit;
+        bool ambiguous = false;
+        if (!stop.stop_requested() && GetForegroundWindow() == foreground &&
+            SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) {
+            {
+                grounding::UiaGrounder uia;
+                auto active = find_active_control(uia, foreground, label);
+                hit = std::move(active.hit);
+                ambiguous = active.ambiguous;
+                if (hit && !stop.stop_requested() && GetForegroundWindow() == foreground) {
+                    const auto fresh = find_active_control(uia, foreground, label).hit;
+                    if (!fresh || fresh->window != hit->window || !EqualRect(&fresh->icon, &hit->icon)) hit.reset();
+                }
+            }
+            CoUninitialize();
+        }
+        post([this, alive, stop, request_id, foreground, generation, ambiguous, hit = std::move(hit)] {
+            if (!alive->load() || active_request_ != request_id) return;
+            busy_ = false;
+            active_pointing_ = false;
+            active_request_.clear();
+            if (stop.stop_requested() || generation != pointing_generation_) {
+                if (deps_.show_caption) deps_.show_caption({});
+                return;
+            }
+            const auto anchor_id = capture::identify_window(foreground);
+            const auto target_id = hit ? capture::identify_window(hit->window) : capture::WindowIdentityResult{};
+            const bool focused = GetForegroundWindow() == foreground;
+            bool pointed = false;
+            if (focused && hit && anchor_id.ok() && target_id.ok() &&
+                !capture::is_excluded(*anchor_id.identity, settings_.capture_exclusions) &&
+                !capture::is_excluded(*target_id.identity, settings_.capture_exclusions) &&
+                taskbar_point_visible(hit->window, hit->bounds, hit->center) && deps_.point_companion) {
+                const auto short_label = text::truncate_utf8(hit->label, 44);
+                pointed = deps_.point_companion(hit->window, hit->bounds, hit->center, short_label);
+            }
+            const std::string outcome = pointed ? "Pointing at " + text::truncate_utf8(hit->label, 44) + "." :
+                !focused ? "The active window changed." : ambiguous ? "More than one control matches." : "I can't find it on screen.";
+            if (named_guide_ && pointed) {
+                auto& guide = *named_guide_;
+                guide.shown = true;
+                const auto instruction = "Select " + hit->label + ", then say next step.";
+                send(protocol::guidance_step(static_cast<int>(guide.index + 1), 1, instruction,
+                    "circle", "", "", hit->icon.left, hit->icon.top,
+                    hit->icon.right - hit->icon.left, hit->icon.bottom - hit->icon.top));
+                if (!settings_.muted && deps_.speak) deps_.speak(instruction);
+            }
+            if (pointed) {
+                log::info("pointing: verified active control label");
+            } else {
+                log::info(!focused ? "pointing: foreground changed" : ambiguous ? "pointing: ambiguous target" : "pointing: no verified target");
+                report_voice_point_failure(!focused ? "Window changed" : ambiguous ? "Several matches" : "Can't find it", outcome);
+                if (!settings_.muted && deps_.speak) deps_.speak(outcome);
+            }
+        });
+    });
+}
+
+void AppController::submit_voice_text(std::string_view spoken, HWND voice_window) {
     const std::string text = text::truncate_utf8(text::trim_ascii(spoken), protocol::kMaxChatTextBytes);
     if (text.empty()) return;
     const std::string request_id = "voice_" + std::to_string(next_voice_request_++);
+    auto guide_command = text::to_lower_ascii(text);
+    while (!guide_command.empty() && (guide_command.ends_with(".") || guide_command.ends_with("?") ||
+                                      guide_command.ends_with("!"))) guide_command.pop_back();
+    constexpr std::string_view guide_prefix = "guide me through ";
+    if (guide_command.starts_with(guide_prefix)) {
+        start_named_guidance(std::string_view(text).substr(guide_prefix.size(),guide_command.size()-guide_prefix.size()), voice_window);
+        return;
+    }
+    if (named_guide_ && (guide_command == "next step" || guide_command == "next")) {
+        advance_named_guidance(voice_window);
+        return;
+    }
+    if (named_guide_ && (guide_command == "stop guide" || guide_command == "stop guidance")) {
+        stop_named_guidance("stopped");
+        if (deps_.show_caption) deps_.show_caption("Guide stopped");
+        return;
+    }
+    if (const auto route = pointing::classify_utterance(text); route.is_pointing) {
+        if (!route.has_target) {
+            report_voice_point_failure("Say what to point at", "Name a visible control, for example 'Where is Obsidian?'.");
+            return;
+        }
+        log::info("voice dispatch: AI-directed pointing");
+        if (const auto refusal = begin_pointing(request_id, route.text, route.text, ViewId::Main, voice_window)) {
+            const std::string cue = refusal->code == "point_window" ? "Keep the target app open"
+                : refusal->code == "busy" ? "Buddy is busy"
+                : refusal->code == "not_configured" ? "Choose a model first"
+                : "Pointing unavailable";
+            report_voice_point_failure(cue, refusal->message);
+        }
+        return;
+    }
     if (const auto refusal = begin_chat(request_id, text, ViewId::Main, true)) {
         // No window sent this request, so none of them would show a chat.error for it. Every
         // window shows the voice state, so the reason goes there.
@@ -397,6 +860,7 @@ void AppController::on_message(const protocol::SetCapturePolicy& m) {
     clear_capture(ViewId::Panel);
     settings_.capture_exclusions = m.exclusions;
     settings_.capture_send_preview = m.send_preview;
+    invalidate_pointing();
     save_settings();
     send_state();
 }
@@ -499,10 +963,17 @@ void AppController::on_message(const protocol::SetProvider& m) {
         provider->model != m.model) {
         clear_capture(ViewId::Main);
         clear_capture(ViewId::Panel);
+        invalidate_pointing();
     }
     provider->base_url = parsed.url->to_string();
     provider->model = m.model;
     settings_.provider = provider->id;
+    save_settings();
+    send_state();
+}
+
+void AppController::set_managed_whisper(bool enabled) {
+    settings_.voice_mode = enabled ? "managed" : "off";
     save_settings();
     send_state();
 }
@@ -521,6 +992,7 @@ void AppController::on_message(const protocol::SetVoice& m) {
     }
     settings_.voice_base_url = parsed.url->to_string();
     settings_.voice_model = m.model;
+    settings_.voice_mode = "external";
     save_settings();
     send_state();
 }
@@ -680,7 +1152,8 @@ void AppController::show_lesson_step() {
     pause_lesson();
     const auto& step = lesson_steps_[lesson_index_];
     if (deps_.draw_lesson) deps_.draw_lesson(step.drawing, step.frames);
-    if (deps_.show_caption) deps_.show_caption(step.caption);
+    if (deps_.show_caption) deps_.show_caption("Step " + std::to_string(lesson_index_ + 1) +
+                                               " of " + std::to_string(lesson_steps_.size()));
     lesson_playing_ = !settings_.muted && static_cast<bool>(deps_.narrate_lesson);
     send(lesson_state());
     if (!lesson_playing_) return;
@@ -733,12 +1206,305 @@ void AppController::on_message(const protocol::ChatClear&) {
 
 void AppController::on_message(const protocol::ChatCancel& m) {
     if (busy_ && m.request_id == active_request_) worker_.request_stop();
+    if (deps_.stop_pointing) deps_.stop_pointing();
 }
 
 void AppController::on_message(const protocol::ChatSend& m) {
+    if (m.capture_id.empty()) {
+        if (const auto route = pointing::classify_utterance(m.text); route.is_pointing) {
+            if (!route.has_target) {
+                send_to_view(ViewId::Main, protocol::chat_error(
+                    m.request_id, "point_goal", "Describe what to find, for example 'Where is Obsidian?'."));
+                return;
+            }
+            if (const auto refusal = begin_pointing(m.request_id, route.text, m.text, current_source_))
+                send_to_view(ViewId::Main, protocol::chat_error(m.request_id, refusal->code, refusal->message));
+            return;
+        }
+    }
+    if (m.text == "/point" || m.text.starts_with("/point ")) {
+        const auto goal = text::trim_ascii(std::string_view(m.text).substr(6));
+        if (goal == "stop") {
+            if (deps_.stop_pointing) deps_.stop_pointing();
+            if (busy_) {
+                send_to_view(ViewId::Main, protocol::chat_error(m.request_id, "busy", "Use Stop to cancel the active request."));
+                return;
+            }
+            send_to_view(ViewId::Main, protocol::chat_started(m.request_id, "local", "", m.text));
+            send_to_view(ViewId::Main, protocol::chat_delta(m.request_id, "Pointing stopped."));
+            send_to_view(ViewId::Main, protocol::chat_done(m.request_id, "stop", {}, {}));
+            return;
+        }
+        if (const auto refusal = begin_pointing(m.request_id, std::string(goal), m.text, current_source_))
+            send_to_view(ViewId::Main, protocol::chat_error(m.request_id, refusal->code, refusal->message));
+        return;
+    }
+    if (deps_.stop_pointing) deps_.stop_pointing();
     if (const auto refusal = begin_chat(m.request_id, m.text, current_source_, false, m.capture_id)) {
         send_to_view(ViewId::Main, protocol::chat_error(m.request_id, refusal->code, refusal->message));
     }
+}
+
+std::optional<AppController::ChatRefusal> AppController::begin_pointing(
+    const std::string& request_id, std::string utterance, std::string display_prompt,
+    ViewId source, std::optional<HWND> voice_window) {
+    const bool spoken = voice_window.has_value();
+    if (busy_) return ChatRefusal{"busy", "A reply is already in progress."};
+    if (utterance.empty() || utterance.size() > 300)
+        return ChatRefusal{"point_goal", spoken ? "Say a short command such as 'Where is Obsidian?'." :
+            "Use /point followed by a short description, for example /point Display settings."};
+    const HWND current = GetForegroundWindow();
+    if (spoken && (!*voice_window || *voice_window != current))
+        return ChatRefusal{"point_window", "Keep the target app or desktop in front and try again."};
+
+    const auto provider = settings_.active();
+    if (provider.model.empty())
+        return ChatRefusal{"not_configured", "No model is selected for " + provider.label + ". Choose one in Settings."};
+    const url::BaseUrlResult endpoint = url::parse_base_url(provider.base_url);
+    if (!endpoint.ok()) return ChatRefusal{"not_configured", endpoint.error};
+    std::string api_key;
+    if (deps_.credentials)
+        if (auto stored = deps_.credentials->get(key_name(provider.id, *endpoint.url))) api_key = std::move(*stored);
+    if (api_key.empty() && !url::is_loopback_host(endpoint.url->host))
+        return ChatRefusal{"not_configured", "Add an API key for " + provider.label + " in Settings."};
+
+    if (!deps_.transport || !deps_.run_on_ui || (!deps_.point_companion && !deps_.point_taskbar) ||
+        (!spoken && !deps_.capture_foreground_window))
+        return ChatRefusal{"point_unavailable", "The pointing overlay is unavailable."};
+
+    const auto target = capture::resolve_target(spoken ? *voice_window : deps_.capture_foreground_window(source), false);
+    if (!target.ok() || !target.window || capture::is_buddy_window(target.window) ||
+        (!spoken && current != target.window && !capture::is_buddy_window(current)))
+        return ChatRefusal{"point_window", spoken ? "Keep the target app or desktop in front and try again." :
+            "Open the target window first, then reopen Buddy and run /point."};
+    const HWND window = target.window;
+    const auto identity = capture::identify_window(window);
+    RECT bounds{};
+    DWORD pid = 0;
+    if (!identity.ok() || !GetWindowThreadProcessId(window, &pid) || !GetWindowRect(window, &bounds) ||
+        capture::is_excluded(*identity.identity, settings_.capture_exclusions))
+        return ChatRefusal{"point_window", "That window is unavailable or excluded from observation."};
+
+    if (deps_.stop_pointing) deps_.stop_pointing();
+    if (worker_.joinable()) worker_.join();
+    auto exclusions = settings_.capture_exclusions;
+    busy_ = true;
+    active_pointing_ = true;
+    active_request_ = request_id;
+    active_model_ = provider.model;
+    reply_so_far_.clear();
+    active_voice_request_ = false;
+    const auto generation = pointing_generation_;
+    if (!spoken) {
+        send_to_view(ViewId::Main, protocol::chat_started(request_id, provider.id, provider.model, display_prompt));
+        if (current != window && deps_.leave_for_pointing) deps_.leave_for_pointing(source, window);
+    }
+    if (deps_.show_caption) deps_.show_caption("Looking");
+
+    worker_ = std::jthread([this, alive = alive_, transport = deps_.transport, post = deps_.run_on_ui,
+                            window, pid, bounds, request_id, provider, spoken, generation,
+                            utterance = std::move(utterance), base_url = endpoint.url->to_string(),
+                            api_key = std::move(api_key), exclusions = std::move(exclusions)](std::stop_token stop) {
+        std::optional<PointingCandidate> chosen;
+        std::string caption_cue = "Couldn't point";
+        std::string message = "Buddy couldn't find a verified control to point at.";
+        std::string decision_cue;
+        bool clarify = false;
+        std::optional<std::int64_t> in_tokens, out_tokens;
+
+        auto window_is_current = [&] {
+            DWORD current_pid = 0;
+            RECT current_rect{};
+            return GetForegroundWindow() == window && GetWindowThreadProcessId(window, &current_pid) &&
+                current_pid == pid && GetWindowRect(window, &current_rect) && EqualRect(&current_rect, &bounds);
+        };
+        auto same_window = [&] {
+            if (!window_is_current()) return false;
+            const auto current_id = capture::identify_window(window);
+            return current_id.ok() && !capture::is_excluded(*current_id.identity, exclusions);
+        };
+        // Hiding Buddy lets Windows return focus; don't activate or click the other app.
+        for (int retry = 0; !spoken && retry < 120 && !stop.stop_requested() &&
+             !window_is_current(); ++retry) Sleep(25);
+        if (!stop.stop_requested() && window_is_current() && same_window()) {
+            const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+            if (SUCCEEDED(com)) {
+                struct ComScope { ~ComScope() { CoUninitialize(); } } com_scope;
+                grounding::UiaGrounder grounder;
+                auto selectable = collect_pointing_candidates(grounder, window, bounds, exclusions, stop);
+                if (!selectable.empty() && !stop.stop_requested() && same_window()) {
+                    std::vector<pointing::CandidateItem> items;
+                    items.reserve(selectable.size());
+                    for (const auto& c : selectable)
+                        items.push_back({c.id, c.label, c.control, c.location});
+                    const auto prompt_texts = pointing::build_prompt(utterance, items);
+
+                    ChatOptions options;
+                    options.model = provider.model;
+                    options.max_output_tokens = provider.max_output_tokens > 0
+                        ? std::min(provider.max_output_tokens, 256) : 256;
+                    if (provider.id == "local" && url::is_loopback_host(url::parse_base_url(base_url).url->host)) {
+                        options.response_schema = pointing::selection_schema();
+                    }
+                    std::vector<ChatMessage> prompt{
+                        {Role::System, prompt_texts.system_prompt},
+                        {Role::User, prompt_texts.user_json},
+                    };
+                    auto client = make_chat_provider(provider.id, *transport, base_url, api_key);
+                    auto run_call = [&](const ChatOptions& call_options, std::string& response) {
+                        response.clear();
+                        return client->chat(prompt, {}, {}, call_options, ChatSink{[&](std::string_view chunk) {
+                            if (response.size() <= 1024) response.append(chunk.substr(0, 1025 - response.size()));
+                        }}, stop);
+                    };
+
+                    std::string response;
+                    ChatResult result = run_call(options, response);
+                    const auto format_error = text::to_lower_ascii(result.message);
+                    const bool rejected_format = options.response_schema &&
+                        (result.http_status == 400 || result.http_status == 422 || result.status == ChatStatus::ServerError) &&
+                        (format_error.find("json schema") != format_error.npos ||
+                         format_error.find("json_schema") != format_error.npos ||
+                         format_error.find("response_format") != format_error.npos ||
+                         format_error.find("reasoning_budget_tokens") != format_error.npos);
+                    if (rejected_format && !stop.stop_requested() && same_window()) {
+                        options.response_schema.reset();
+                        result = run_call(options, response);
+                    }
+                    in_tokens = result.input_tokens;
+                    out_tokens = result.output_tokens;
+
+                    if (result.status == ChatStatus::Ok && result.stop_reason != "length" &&
+                        result.stop_reason != "max_tokens" && !stop.stop_requested() && same_window() &&
+                        response.size() <= 1024) {
+                        const auto decision = pointing::parse_decision(response, static_cast<int>(selectable.size()));
+                        if (decision.kind == pointing::DecisionKind::Point) {
+                            const auto it = std::find_if(selectable.begin(), selectable.end(),
+                                [&](const PointingCandidate& c) { return c.id == decision.element_id; });
+                            if (it != selectable.end()) {
+                                const auto fresh = collect_pointing_candidates(grounder, window, bounds, exclusions, stop);
+                                const auto count = std::count_if(fresh.begin(), fresh.end(), [&](const PointingCandidate& c) {
+                                    return c.taskbar == it->taskbar && c.window == it->window &&
+                                        c.label == it->label && c.control == it->control &&
+                                        EqualRect(&c.icon, &it->icon);
+                                });
+                                const bool visible_now = it->taskbar
+                                    ? taskbar_point_visible(it->window, it->bounds, it->center)
+                                    : (GetAncestor(WindowFromPoint(it->center), GA_ROOT) == it->window);
+                                if (count == 1 && visible_now && same_window()) {
+                                    chosen = *it;
+                                    decision_cue = decision.text;
+                                } else {
+                                    caption_cue = "Try again";
+                                    message = "The control changed while Buddy was looking. Try again.";
+                                }
+                            }
+                        } else if (decision.kind == pointing::DecisionKind::Clarify) {
+                            clarify = true;
+                            caption_cue = "Clarify";
+                            message = decision.text;
+                        } else if (decision.kind == pointing::DecisionKind::None) {
+                            caption_cue = "Can't find it";
+                            message = decision.text;
+                        } else {
+                            caption_cue = "Couldn't point";
+                            message = "The model didn't return a usable target.";
+                        }
+                    } else if (!stop.stop_requested() && same_window()) {
+                        caption_cue = "Couldn't point";
+                        message = result.status != ChatStatus::Ok && !result.message.empty()
+                            ? result.message
+                            : "The model didn't return a usable target.";
+                    }
+                } else if (selectable.empty()) {
+                    caption_cue = "Can't find it";
+                    message = "Buddy couldn't read any supported controls on screen.";
+                }
+            }
+        } else if (!stop.stop_requested() && !window_is_current()) {
+            RECT current_rect{};
+            const bool active = GetForegroundWindow() == window;
+            const bool unchanged = GetWindowRect(window, &current_rect) && EqualRect(&current_rect, &bounds);
+            log::info(std::string("pointing target lost before selection: foreground=") +
+                      (active ? "yes" : "no") + ", bounds unchanged=" + (unchanged ? "yes" : "no"));
+            caption_cue = "Window changed";
+            message = spoken ? "The active window changed." :
+                "The target window isn't active or moved. Reopen Buddy from that window and try again.";
+        } else if (!stop.stop_requested()) {
+            caption_cue = "Pointing unavailable";
+            message = "That window is unavailable or excluded from observation.";
+        }
+        if (spoken && !same_window()) {
+            chosen.reset();
+            caption_cue = "Window changed";
+            message = "The active window changed.";
+        }
+        post([this, alive, stop, request_id, window, pid, provider_id = provider.id, provider_model = provider.model,
+              base_url, exclusions, spoken, generation, clarify, in_tokens, out_tokens,
+              chosen = std::move(chosen), caption_cue = std::move(caption_cue),
+              message = std::move(message), decision_cue = std::move(decision_cue)]() mutable {
+            if (!alive->load() || active_request_ != request_id) return;
+            busy_ = false;
+            active_pointing_ = false;
+            active_request_.clear();
+            if (stop.stop_requested() || generation != pointing_generation_) {
+                if (deps_.show_caption) deps_.show_caption({});
+                if (!spoken) send_to_view(ViewId::Main, protocol::chat_done(request_id, "cancelled", {}, {}));
+                return;
+            }
+            bool pointed = false;
+            if (chosen) {
+                DWORD current_pid = 0;
+                const auto anchor_id = capture::identify_window(window);
+                const auto target_id = capture::identify_window(chosen->window);
+                const auto active = settings_.active();
+                const auto configured = url::parse_base_url(active.base_url);
+                const auto label = text::truncate_utf8(chosen->label, 44);
+                const bool same_policy = exclusions == settings_.capture_exclusions;
+                const bool same_provider = active.id == provider_id && active.model == provider_model &&
+                    configured.ok() && configured.url->to_string() == base_url;
+                const bool target_visible = chosen->taskbar
+                    ? taskbar_point_visible(chosen->window, chosen->bounds, chosen->center)
+                    : (GetAncestor(WindowFromPoint(chosen->center), GA_ROOT) == chosen->window);
+                const bool still_allowed = GetWindowThreadProcessId(window, &current_pid) && current_pid == pid &&
+                    anchor_id.ok() && !capture::is_excluded(*anchor_id.identity, settings_.capture_exclusions) &&
+                    target_id.ok() && !capture::is_excluded(*target_id.identity, settings_.capture_exclusions) &&
+                    (!chosen->taskbar || !capture::is_excluded({"explorer.exe", chosen->label}, settings_.capture_exclusions)) &&
+                    same_policy && same_provider && target_visible;
+                if (still_allowed && GetForegroundWindow() == window) {
+                    if (chosen->taskbar && deps_.point_taskbar) {
+                        pointed = deps_.point_taskbar(window, chosen->window, chosen->bounds, chosen->center, label);
+                    } else if (!chosen->taskbar && deps_.point_companion) {
+                        pointed = deps_.point_companion(chosen->window, chosen->bounds, chosen->center, label);
+                    }
+                }
+                if (pointed) {
+                    message = decision_cue.empty() ? ("Pointing at " + label + ".") : decision_cue;
+                    log::info(chosen->taskbar ? "pointing: verified Windows taskbar target" : "pointing: verified active control");
+                } else {
+                    if (!still_allowed) log::info("pointing declined: the window, policy, or provider changed");
+                    caption_cue = "Try again";
+                    message = "The target is no longer visible or allowed. Try again.";
+                }
+            }
+            if (spoken) {
+                if (pointed) {
+                    if (!decision_cue.empty() && !settings_.muted && deps_.speak) deps_.speak(decision_cue);
+                } else {
+                    report_voice_point_failure(caption_cue, message);
+                    if (!settings_.muted && deps_.speak && !message.empty()) deps_.speak(message);
+                }
+                return;
+            }
+            if (!pointed) {
+                if (clarify && deps_.show_caption) deps_.show_caption(message);
+                else if (deps_.show_caption) deps_.show_caption(caption_cue);
+            }
+            send_to_view(ViewId::Main, protocol::chat_delta(request_id, message));
+            send_to_view(ViewId::Main, protocol::chat_done(request_id, "stop", in_tokens, out_tokens));
+        });
+    });
+    return std::nullopt;
 }
 
 // Starts a reply to `text`. Returns why not when the request cannot be started; nothing has been
@@ -794,6 +1560,10 @@ std::optional<AppController::ChatRefusal> AppController::begin_chat(const std::s
     const bool request_drawing = allow_drawing && lesson::asks_to_draw(text,current && current->source.is_object());
     const bool plan_only = request_drawing && !allow_model_example_;
     std::string instruction = plan_only ? kCanvasPlanFormat : kTutorSystemPrompt;
+    if (voice_request && !plan_only)
+        instruction += "\nThis user message is a microphone transcript. If the words are garbled or the intent "
+                       "is unclear, ask one short clarifying question. Do not invent a topic or draw a lesson "
+                       "from a fragment. Do not explain a topic when the user is asking where to find it.";
     if (allow_drawing) {
         if (!plan_only) instruction += kCanvasChatFormat;
         instruction += kCanvasPrompt;
@@ -838,7 +1608,8 @@ std::optional<AppController::ChatRefusal> AppController::begin_chat(const std::s
         [this, alive = alive_, transport = deps_.transport, run_on_ui = deps_.run_on_ui,
          provider_id = provider.id, base_url = endpoint.url->to_string(), api_key = std::move(api_key), messages = std::move(messages),
          images = std::move(images), displayed = allow_drawing && current ? current->source : nlohmann::json(nullptr),
-         options, request_id, question = text, allow_drawing, request_drawing, plan_only, pointer_example = allow_model_example_](std::stop_token stop) {
+         options, request_id, question = text, allow_drawing, request_drawing, plan_only, voice_request,
+         pointer_example = allow_model_example_](std::stop_token stop) {
             auto buffer = std::make_shared<DeltaBuffer>();
 
             auto publish = [&](std::string_view piece) {
@@ -871,14 +1642,8 @@ std::optional<AppController::ChatRefusal> AppController::begin_chat(const std::s
                 publish(visible);
             };
 
-            std::unique_ptr<IChatProvider> provider_client;
-            if (provider_id == "anthropic") {
-                provider_client = std::make_unique<AnthropicProvider>(
-                    *transport, AnthropicConfig{base_url, api_key, "2023-06-01"});
-            } else {
-                provider_client = std::make_unique<OpenAiCompatProvider>(
-                    *transport, OpenAiCompatConfig{base_url, api_key});
-            }
+            auto provider_client = make_chat_provider(provider_id, *transport, base_url, api_key);
+            log::info(voice_request ? "voice dispatch: one reply model request" : "chat dispatch: reply model request");
             ChatResult result = provider_client->chat(messages, images, {}, options, sink, stop);
             publish(stream.finish());
             lesson::Walkthrough drawing;
@@ -895,11 +1660,14 @@ std::optional<AppController::ChatRefusal> AppController::begin_chat(const std::s
                     drawing = lesson::parse_drawing(first_plan, question, &validation_error, displayed);
                 const bool has_pointer = pointer_example && !lesson::pointer_example_in_answer(answer_excerpt).empty();
                 failed = drawing.empty() && !has_pointer && (request_drawing || stream.started());
-                // Repair once using this turn's text. A reviewed screenshot is sent only once.
-                if (failed && (images.empty() || !answer_excerpt.empty())) {
+                // Voice is one turn and one reply generation; keep usable prose, not a second answer.
+                // Typed chat may repair once. A reviewed screenshot is sent only once.
+                if (failed && !voice_request && (images.empty() || !answer_excerpt.empty())) {
+                    log::info("chat dispatch: drawing repair model request");
                     auto repair = messages;
                     repair.back().text += "\nProvide the missing or corrected drawing now. Return only the complete "
-                        "JSON object with a steps array. Use a single step if possible. Your explanation so far:\n" +
+                        "JSON object with a steps array. The say fields must carry the complete spoken explanation. "
+                        "Preserve the important points and match each step to its drawing. Your explanation so far:\n" +
                         text::truncate_utf8(answer_excerpt,2496);
                     if (!validation_error.empty()) {
                         repair.back().text += "\nGeometric issue in previous drawing: " + validation_error;
@@ -977,6 +1745,19 @@ void AppController::finish_chat(const std::string& request_id, const ChatResult&
     allow_model_example_ = false;
     if (result.status == ChatStatus::Ok || result.status == ChatStatus::Cancelled) {
         if (!pending_lesson_.empty()) drawing = lesson::illustrate_pointer(std::exchange(pending_lesson_,{}));
+        // Older or weaker models may produce one useful diagram but put the actual explanation
+        // only in prose. Keep that single scene visible and speak the fuller answer as its narration.
+        if (drawing.size() == 1 && drawing.front().source.is_object()) {
+            auto& step = drawing.front();
+            const auto full = caption::to_plain(spoken_reply);
+            if (full.size() >= step.caption.size() + 100 && full.size() >= step.caption.size() * 2) {
+                const auto scene_intro = caption::to_plain(step.caption);
+                if (text::to_lower_ascii(full).find(text::to_lower_ascii(scene_intro)) != std::string::npos)
+                    step.caption = text::truncate_utf8(full, caption::kMaxSpeechBytes);
+                else
+                    step.caption = text::truncate_utf8(scene_intro + " " + full, caption::kMaxSpeechBytes);
+            }
+        }
         if (drawing.empty() || result.status == ChatStatus::Cancelled) dismiss_lesson();
         if (result.status == ChatStatus::Ok && !drawing.empty()) {
             lesson_steps_ = std::move(drawing);
@@ -987,9 +1768,8 @@ void AppController::finish_chat(const std::string& request_id, const ChatResult&
             if (drawing_failed)
                 send_to_view(ViewId::Main, protocol::host_error("drawing_failed",
                     "Buddy could not draw this explanation. Try asking for a simpler diagram."));
-            const std::string overlay = caption::for_overlay(spoken_reply);
-            if (!overlay.empty() && (settings_.captions_first || active_voice_request_) && deps_.show_caption)
-                deps_.show_caption(overlay);
+            if ((settings_.captions_first || active_voice_request_) && deps_.show_caption)
+                deps_.show_caption(!settings_.muted && deps_.speak ? "Speaking" : "Reply ready");
             if (!settings_.muted && deps_.speak) {
                 const std::string spoken = caption::for_speech(spoken_reply);
                 if (!spoken.empty()) deps_.speak(spoken);

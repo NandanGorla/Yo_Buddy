@@ -11,6 +11,8 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <iostream>
+#include <cstdlib>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -20,6 +22,9 @@
 
 #include "app/app_controller.h"
 #include "app/overlay_window.h"
+#include "app/win_util.h"
+#include "core/text.h"
+#include "platform/managed_whisper.h"
 #include "fake_transport.h"
 #include "platform/kokoro_download.h"
 #include "platform/kokoro_voice.h"
@@ -237,6 +242,43 @@ TEST_CASE("controller: chatting without an API key is refused before any request
     CHECK(h.transport.calls == 0);
 }
 
+TEST_CASE("pointing enforces provider configuration and capture exclusions", "[controller][pointing]") {
+    SECTION("cloud provider without an API key is refused before observing") {
+        Harness h("point-nokey");
+        HWND desktop = GetShellWindow();
+        h.make_controller([&](AppController::Deps& deps) {
+            deps.capture_foreground_window = [&](ViewId) { return desktop; };
+            deps.point_companion = [&](HWND, const RECT&, POINT, std::string) { return true; };
+        });
+        h.ui("chat.send", {{"request_id", "point-1"}, {"text", "/point Display settings"}});
+        const auto errors = h.of_type("chat.error");
+        REQUIRE(errors.size() == 1);
+        CHECK(errors[0]["code"] == "not_configured");
+        CHECK(h.transport.calls == 0);
+        CHECK_FALSE(h.controller->chat_in_progress());
+    }
+    SECTION("excluded windows are refused even with a configured cloud provider") {
+        Harness h("point-excluded-cloud");
+        h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "sk-ant-test";
+        const HWND foreground = GetForegroundWindow();
+        if (foreground) {
+            const auto id = capture::identify_window(foreground);
+            if (id.ok() && !id.identity->title.empty()) {
+                h.make_controller([&](AppController::Deps& deps) {
+                    deps.capture_foreground_window = [&](ViewId) { return foreground; };
+                    deps.point_companion = [&](HWND, const RECT&, POINT, std::string) { return true; };
+                });
+                h.ui("settings.set_capture", {{"exclusions", {id.identity->title}}, {"send_preview", false}});
+                h.ui("chat.send", {{"request_id", "point-2"}, {"text", "Where is Display?"}});
+                const auto errors = h.of_type("chat.error");
+                REQUIRE(errors.size() == 1);
+                CHECK(errors[0]["code"] == "point_window");
+                CHECK(h.transport.calls == 0);
+            }
+        }
+    }
+}
+
 TEST_CASE("pointer chat draws and narrates each verified step, including spoken follow-ups and local replay", "[controller][lesson]") {
     std::vector<std::function<void(bool)>> endings;
     std::vector<std::vector<overlay::Command>> drawings;
@@ -258,7 +300,7 @@ TEST_CASE("pointer chat draws and narrates each verified step, including spoken 
     CHECK(reveals == 1);
     REQUIRE(drawings.size() == 1);
     REQUIRE(endings.size() == 1);
-    CHECK(h.spoken.back() == h.captions.back());
+    CHECK(h.captions.back() == "Step 1 of 1");
     CHECK(h.last_request_body().dump().find("pears = 5") != std::string::npos);
     h.sent.clear();
     h.controller->submit_voice_text("p=&pears; *p=8;");
@@ -335,6 +377,51 @@ TEST_CASE("illustrated chat uses a model scene, updates it from voice and rotate
     CHECK(std::get<overlay::Line>(scene.front()).x1 != x);
     CHECK(h.transport.calls == 2);
     CHECK(h.spoken.size() == 2);
+}
+
+TEST_CASE("illustrated voice replies do not leave longer explanations in chat", "[controller][drawing][voice]") {
+    Harness h("illustrated-voice-first");
+    int reveals = 0;
+    std::vector<std::function<void(bool)>> endings;
+    h.make_controller([&](auto& deps) {
+        deps.reveal_drawing = [&] { ++reveals; };
+        deps.narrate_lesson = [&](std::string narration, std::string, std::function<void(bool)> done) {
+            h.spoken.push_back(std::move(narration));
+            endings.push_back(std::move(done));
+        };
+    });
+    h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "test";
+    SECTION("a model that returned only a sketch caption still reads the complete explanation") {
+        script_reply(h.transport, {
+            "Two worker threads split the calculation. They can run in parallel on different cores. "
+            "The main thread waits for them to finish and then combines the partial results. "
+            "Use a mutex before two workers update the same data.",
+            R"(<buddy_canvas>{"steps":[{"say":"These boxes are the workers.","draw":[["flow",["Main","Workers","Join"]]]}]}</buddy_canvas>)"});
+        h.controller->submit_voice_text("How does multithreaded computation work?");
+        REQUIRE(h.wait_for_reply());
+        REQUIRE(h.spoken.size() == 1);
+        CHECK(h.spoken.front().find("different cores") != std::string::npos);
+        CHECK(h.spoken.front().find("mutex") != std::string::npos);
+        CHECK(h.captions.back() == "Step 1 of 1");
+    }
+    SECTION("narration plays once per drawing step, and includes what chat omits") {
+        script_reply(h.transport, {"Here's the overview.",
+            R"(<buddy_canvas>{"steps":[{"say":"Main divides the work so each worker has its own input.","draw":[["flow",["Main","Split"]]]},{"say":"The workers can calculate simultaneously on separate cores, then main joins them.","draw":[["flow",["Workers","Join"]]]}]}</buddy_canvas>)"});
+        h.controller->submit_voice_text("How does multithreaded computation work?");
+        REQUIRE(h.wait_for_reply());
+        REQUIRE(h.spoken.size() == 1);
+        CHECK(h.captions.back() == "Step 1 of 2");
+        REQUIRE(endings.size() == 1);
+        auto advance = endings.front();
+        advance(true);
+        h.pump();
+        REQUIRE(h.spoken.size() == 2);
+        CHECK(h.spoken[1].find("separate cores") != std::string::npos);
+        CHECK(h.captions.back() == "Step 2 of 2");
+    }
+    CHECK(reveals == 1);
+    CHECK(h.opened_main.empty());
+    CHECK(h.last_request_body()["system"].get<std::string>().find("chat is optional") != std::string::npos);
 }
 
 TEST_CASE("drawing failures, cancellation and text-only requests leave model data off the canvas", "[controller][drawing]") {
@@ -568,7 +655,7 @@ TEST_CASE("a chat example advances its desktop drawing after real Kokoro playbac
     CHECK(used_prepared.load());
     CHECK(h.of_type("lesson.state").back()["step"] == 2);
     CHECK(h.of_type("lesson.state").back()["playing"] == false);
-    CHECK(h.captions.back().find("sets score to 4") != std::string::npos);
+    CHECK(h.captions.back().starts_with("Step "));
     CHECK(h.transport.calls == 1);
     h.ui("lesson.control", {{"action","dismiss"}});
     CHECK_FALSE(IsWindowVisible(window.hwnd()));
@@ -1086,10 +1173,26 @@ TEST_CASE("controller: the state carries the voice and speech settings", "[contr
     Harness h("voice-state");
     h.ui("app.ready");
     const json state = h.of_type("app.state").back();
-    CHECK(state["voice"] == json{{"base_url", "http://127.0.0.1:8000/v1"}, {"model", "whisper-1"}});
+    CHECK(state["voice"] == json{{"base_url", "http://127.0.0.1:8000/v1"}, {"model", "whisper-1"}, {"mode", ""}});
     CHECK(state["speech"]["voice"] == "af_heart");
     CHECK(state["speech"]["rate"] == 0);
     CHECK(state["speech"]["voices"].size() == 28);
+}
+
+TEST_CASE("managed Whisper is opt-in and preserves the custom transcription address", "[controller][voice]") {
+    Harness h("whisper-mode");
+    CHECK(h.controller->settings().voice_mode.empty());
+    h.controller->set_managed_whisper(true);
+    REQUIRE(h.of_type("app.state").back()["voice"]["mode"] == "managed");
+    h.make_controller();
+    CHECK(h.controller->settings().voice_mode == "managed");
+    CHECK(h.controller->settings().voice_base_url == "http://127.0.0.1:8000/v1");
+    h.ui("settings.set_voice", {{"base_url", "http://localhost:9000/v1"}, {"model", "small.en"}});
+    CHECK(h.controller->settings().voice_mode == "external");
+    h.controller->set_managed_whisper(false);
+    h.make_controller();
+    CHECK(h.controller->settings().voice_mode == "off");
+    CHECK(h.controller->settings().voice_base_url == "http://localhost:9000/v1");
 }
 
 TEST_CASE("controller: the transcription server must be on this PC", "[controller][voice]") {
@@ -1106,7 +1209,7 @@ TEST_CASE("controller: the transcription server must be on this PC", "[controlle
     h.sent.clear();
     h.ui("settings.set_voice", {{"base_url", "http://localhost:9000/v1"}, {"model", "small.en"}});
     CHECK_FALSE(h.has("host.error"));
-    CHECK(h.of_type("app.state").back()["voice"] == json{{"base_url", "http://localhost:9000/v1"}, {"model", "small.en"}});
+    CHECK(h.of_type("app.state").back()["voice"] == json{{"base_url", "http://localhost:9000/v1"}, {"model", "small.en"}, {"mode", "external"}});
 
     h.make_controller();   // a restart: the choice was saved
     CHECK(h.controller->settings().voice_base_url == "http://localhost:9000/v1");
@@ -1197,6 +1300,511 @@ TEST_CASE("controller: Kokoro saves installed voices and preserves the selection
     CHECK(h.controller->settings().speech_rate == 2);
 }
 
+TEST_CASE("spoken pointing never opens chat or falls through to a cloud model", "[controller][voice][pointing]") {
+    Harness h("point-voice-local-only");
+    h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "sk-ant-test";
+    h.controller->submit_voice_text("Buddy, point to Display.");
+    REQUIRE(h.has("voice.state"));
+    CHECK(h.of_type("voice.state").back()["state"] == "error");
+    CHECK(h.captions == std::vector<std::string>{"Keep the target app open"});
+    CHECK_FALSE(h.has("chat.started"));
+    CHECK(h.transport.calls == 0);
+    CHECK(h.opened_main.empty());
+    CHECK(h.hidden.empty());
+}
+
+TEST_CASE("spoken pointing refuses to fall back to a stale chat window", "[controller][voice][pointing]") {
+    Harness h("point-voice-window");
+    unsigned capture_calls = 0, leave_calls = 0, point_calls = 0;
+    h.make_controller([&](AppController::Deps& deps) {
+        deps.capture_foreground_window = [&](ViewId) { ++capture_calls; return GetDesktopWindow(); };
+        deps.leave_for_pointing = [&](ViewId, HWND) { ++leave_calls; };
+        deps.point_companion = [&](HWND, const RECT&, POINT, std::string) { ++point_calls; return true; };
+    });
+    h.ui("settings.set_provider",
+         {{"provider","local"},{"base_url","http://127.0.0.1:9931/v1"},{"model","fixture"}});
+    SECTION("foreground changed during recording or transcription") {
+        h.controller->submit_voice_text("Point at Display.");
+    }
+    SECTION("remembered window isn't the foreground") {
+        h.controller->submit_voice_text("Please point to Display!", GetDesktopWindow());
+    }
+    CHECK(h.captions == std::vector<std::string>{"Keep the target app open"});
+    CHECK(h.transport.calls == 0);
+    CHECK(capture_calls == 0);
+    CHECK(leave_calls == 0);
+    CHECK(point_calls == 0);
+    CHECK_FALSE(h.has("chat.started"));
+}
+
+TEST_CASE("pointing rechecks title exclusions after focus handoff", "[.pointing-desktop]") {
+    const HWND original_foreground = GetForegroundWindow();
+    const HINSTANCE instance = GetModuleHandleW(nullptr);
+    constexpr wchar_t class_name[] = L"BuddyPointingExcludedTitleTestWindow";
+    WNDCLASSW wc{};
+    wc.lpfnWndProc = DefWindowProcW;
+    wc.hInstance = instance;
+    wc.lpszClassName = class_name;
+    REQUIRE(RegisterClassW(&wc));
+    const HWND window = CreateWindowExW(WS_EX_TOPMOST, class_name, L"Public notes",
+        WS_OVERLAPPEDWINDOW, 100, 100, 400, 250, nullptr, nullptr, instance, nullptr);
+    REQUIRE(window);
+    struct Fixture {
+        HWND window;
+        HINSTANCE instance;
+        ~Fixture() {
+            if (window) DestroyWindow(window);
+            UnregisterClassW(L"BuddyPointingExcludedTitleTestWindow", instance);
+        }
+    } fixture{window, instance};
+    struct RestoreForeground {
+        HWND window;
+        ~RestoreForeground() { if (window && IsWindow(window)) win::bring_to_foreground(window); }
+    } restore{original_foreground};
+    ShowWindow(window, SW_SHOWNORMAL);
+    REQUIRE(win::bring_to_foreground(window));
+    REQUIRE(GetForegroundWindow() == window);
+
+    Harness h("point-excluded-after-handoff");
+    int point_calls = 0;
+    h.make_controller([&](AppController::Deps& deps) {
+        deps.capture_foreground_window = [window](ViewId) { return window; };
+        deps.leave_for_pointing = [window](ViewId, HWND) { SetWindowTextW(window, L"Private notes"); };
+        deps.point_companion = [&](HWND, const RECT&, POINT, std::string) { ++point_calls; return true; };
+    });
+    h.ui("settings.set_provider",
+         {{"provider","local"},{"base_url","http://127.0.0.1:9931/v1"},{"model","fixture"}});
+    h.ui("settings.set_capture", {{"exclusions", {"Private notes"}}, {"send_preview", false}});
+    h.ui("chat.send", {{"request_id","excluded-point"},{"text","/point Display"}});
+    REQUIRE(h.controller->chat_in_progress());
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (std::chrono::steady_clock::now() < deadline && h.controller->chat_in_progress()) {
+        MSG message{};
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+        h.pump();
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    REQUIRE_FALSE(h.controller->chat_in_progress());
+    CHECK(h.transport.calls == 0);
+    CHECK(point_calls == 0);
+}
+
+// Opt-in: this needs the foreground and briefly shows a synthetic desktop window.
+TEST_CASE("spoken pointing selects a native control while the same app keeps focus", "[.pointing-desktop]") {
+    // Match the real app's physical-pixel coordinate mode before starting any worker.
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    const HWND original_foreground = GetForegroundWindow();
+    struct Fixture {
+        const HINSTANCE instance = GetModuleHandleW(nullptr);
+        static constexpr const wchar_t* class_name() { return L"BuddyPointingHintTestWindow"; }
+        HWND window = nullptr;
+        Fixture() {
+            WNDCLASSW wc{};
+            wc.lpfnWndProc = DefWindowProcW;
+            wc.hInstance = instance;
+            wc.lpszClassName = class_name();
+            if (RegisterClassW(&wc)) {
+                window = CreateWindowExW(WS_EX_TOPMOST, class_name(), L"Buddy pointing test",
+                    WS_OVERLAPPEDWINDOW, 100, 100, 400, 250, nullptr, nullptr, instance, nullptr);
+            }
+        }
+        ~Fixture() {
+            if (window) DestroyWindow(window);
+            UnregisterClassW(class_name(), instance);
+        }
+    } fixture;
+    REQUIRE(fixture.window);
+    struct Restore {
+        HWND window;
+        ~Restore() { if (window && IsWindow(window)) win::bring_to_foreground(window); }
+    } restore{original_foreground};
+    const auto button = CreateWindowExW(0, L"BUTTON", L"Display", WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+        50, 70, 130, 35, fixture.window, nullptr, GetModuleHandleW(nullptr), nullptr);
+    REQUIRE(button);
+    MONITORINFO monitor{};
+    monitor.cbSize = sizeof(monitor);
+    REQUIRE(GetMonitorInfoW(MonitorFromWindow(original_foreground, MONITOR_DEFAULTTOPRIMARY), &monitor));
+    const auto area = monitor.rcWork;
+    ShowWindow(fixture.window, SW_SHOWNORMAL);
+    REQUIRE(win::bring_to_foreground(fixture.window));
+    SetFocus(button);
+    bool exposed = false;
+    for (auto pos : {POINT{area.left+40,area.top+40}, POINT{area.right-440,area.bottom-290},
+                     POINT{area.left+40,area.bottom-290}, POINT{area.right-440,area.top+40}}) {
+        REQUIRE(SetWindowPos(fixture.window, HWND_TOPMOST, pos.x, pos.y, 0, 0,
+                             SWP_NOACTIVATE | SWP_NOSIZE | SWP_SHOWWINDOW));
+        UpdateWindow(fixture.window);
+        RECT label{};
+        REQUIRE(GetWindowRect(button, &label));
+        const POINT center{(label.left+label.right)/2, (label.top+label.bottom)/2};
+        if (GetAncestor(WindowFromPoint(center), GA_ROOT) == fixture.window) { exposed = true; break; }
+    }
+    INFO("the test target must be visible, not covered by another desktop window");
+    REQUIRE(exposed);
+    REQUIRE(GetForegroundWindow() == fixture.window);
+    REQUIRE(GetFocus() == button);
+
+    Harness h("point-voice-desktop");
+    unsigned leave_calls = 0;
+    HWND pointed_window = nullptr;
+    POINT pointed_at{};
+    std::string pointed_label;
+    h.make_controller([&](AppController::Deps& deps) {
+        deps.leave_for_pointing = [&](ViewId, HWND) { ++leave_calls; };
+        deps.point_companion = [&](HWND window, const RECT&, POINT center, std::string label) {
+            pointed_window = window;
+            pointed_at = center;
+            pointed_label = std::move(label);
+            return true;
+        };
+    });
+    const auto pump_desktop = [&] {
+        return h.pump_until([&] {
+            MSG message{};
+            while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+            return !h.controller->chat_in_progress();
+        });
+    };
+
+    h.ui("settings.set_provider",
+         {{"provider","local"},{"base_url","http://127.0.0.1:9931/v1"},{"model","fixture"}});
+    script_openai_reply(h.transport, {R"({"action":"point","element_id":1,"cue":"Select Display"})"});
+    h.controller->submit_voice_text("Point me to Display.", fixture.window);
+    REQUIRE(h.controller->chat_in_progress());
+    REQUIRE(pump_desktop());
+    RECT button_bounds{};
+    REQUIRE(GetWindowRect(button, &button_bounds));
+    CHECK(pointed_window == fixture.window);
+    CHECK(pointed_label == "Display");
+    CHECK(PtInRect(&button_bounds, pointed_at));
+    CHECK(GetForegroundWindow() == fixture.window);
+    CHECK(leave_calls == 0);
+    CHECK(h.opened_main.empty());
+    CHECK_FALSE(h.has("chat.started"));
+    CHECK(h.transport.calls == 1);
+    CHECK(h.spoken == std::vector<std::string>{"Select Display"});
+
+    // A clarification response prompts the user without moving the ring.
+    pointed_window = nullptr;
+    pointed_label.clear();
+    script_openai_reply(h.transport, {R"({"action":"clarify","message":"Did you mean Display?"})"});
+    h.controller->submit_voice_text("Point to Dispaly.", fixture.window);
+    REQUIRE(pump_desktop());
+    REQUIRE_FALSE(h.captions.empty());
+    CHECK(h.captions.back() == "Clarify");
+    CHECK(pointed_window == nullptr);
+    CHECK(pointed_label.empty());
+    CHECK(h.transport.calls == 2);
+    CHECK(h.spoken.back() == "Did you mean Display?");
+    CHECK(GetForegroundWindow() == fixture.window);
+    CHECK_FALSE(h.has("chat.started"));
+
+    // Invalid element IDs are rejected without placing a ring.
+    pointed_window = nullptr;
+    pointed_label.clear();
+    script_openai_reply(h.transport, {R"({"action":"point","element_id":999})"});
+    h.controller->submit_voice_text("Where is Display?", fixture.window);
+    REQUIRE(pump_desktop());
+    CHECK(pointed_window == nullptr);
+    CHECK(h.spoken.back() == "The model didn't return a usable target.");
+
+    // Any configured active provider (e.g. Anthropic) works for voice-first pointing.
+    pointed_window = nullptr;
+    pointed_label.clear();
+    h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "sk-ant-test";
+    h.ui("settings.set_provider",
+         {{"provider","anthropic"},{"base_url","https://api.anthropic.com"},{"model","claude-sonnet-4-6"}});
+    script_reply(h.transport, {R"({"action":"point","element_id":1,"cue":"Display is right here"})"});
+    h.controller->submit_voice_text("I want to open Display.", fixture.window);
+    REQUIRE(pump_desktop());
+    CHECK(pointed_window == fixture.window);
+    CHECK(pointed_label == "Display");
+    CHECK(h.spoken.back() == "Display is right here");
+    CHECK(h.transport.calls == 4);
+
+    // Typed natural utterance shares the same AI-directed selection path.
+    pointed_window = nullptr;
+    pointed_label.clear();
+    h.make_controller([&](AppController::Deps& deps) {
+        deps.capture_foreground_window = [&](ViewId) { return fixture.window; };
+        deps.leave_for_pointing = [&](ViewId, HWND) { ++leave_calls; };
+        deps.point_companion = [&](HWND window, const RECT&, POINT center, std::string label) {
+            pointed_window = window;
+            pointed_at = center;
+            pointed_label = std::move(label);
+            return true;
+        };
+    });
+    h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "sk-ant-test";
+    h.ui("settings.set_provider",
+         {{"provider","anthropic"},{"base_url","https://api.anthropic.com"},{"model","claude-sonnet-4-6"}});
+    script_reply(h.transport, {R"({"action":"point","element_id":1,"cue":"Click Display"})"});
+    h.ui("chat.send", {{"request_id","typed-natural"},{"text","Where is Display?"}});
+    REQUIRE(pump_desktop());
+    CHECK(pointed_window == fixture.window);
+    CHECK(pointed_label == "Display");
+    CHECK(h.has("chat.done"));
+}
+
+TEST_CASE("pointing rejects obscured targets and mid-flight policy changes", "[.pointing-desktop]") {
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    const HWND original_foreground = GetForegroundWindow();
+    struct Fixture {
+        const HINSTANCE instance = GetModuleHandleW(nullptr);
+        static constexpr const wchar_t* class_name() { return L"BuddyPointingGuardTestWindow"; }
+        HWND window = nullptr;
+        Fixture() {
+            WNDCLASSW wc{};
+            wc.lpfnWndProc = DefWindowProcW;
+            wc.hInstance = instance;
+            wc.lpszClassName = class_name();
+            if (RegisterClassW(&wc)) {
+                window = CreateWindowExW(WS_EX_TOPMOST, class_name(), L"Buddy guard test",
+                    WS_OVERLAPPEDWINDOW, 120, 120, 400, 250, nullptr, nullptr, instance, nullptr);
+            }
+        }
+        ~Fixture() {
+            if (window) DestroyWindow(window);
+            UnregisterClassW(class_name(), instance);
+        }
+    } fixture;
+    REQUIRE(fixture.window);
+    struct Restore {
+        HWND window;
+        ~Restore() { if (window && IsWindow(window)) win::bring_to_foreground(window); }
+    } restore{original_foreground};
+    const auto button = CreateWindowExW(0, L"BUTTON", L"Display", WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+        50, 70, 130, 35, fixture.window, nullptr, GetModuleHandleW(nullptr), nullptr);
+    REQUIRE(button);
+    ShowWindow(fixture.window, SW_SHOWNORMAL);
+    REQUIRE(win::bring_to_foreground(fixture.window));
+    REQUIRE(GetForegroundWindow() == fixture.window);
+
+    Harness h("point-policy-invalidation");
+    int point_calls = 0;
+    h.make_controller([&](AppController::Deps& deps) {
+        deps.point_companion = [&](HWND, const RECT&, POINT, std::string) { ++point_calls; return true; };
+    });
+    h.ui("settings.set_provider",
+         {{"provider","local"},{"base_url","http://127.0.0.1:9931/v1"},{"model","fixture"}});
+    h.transport.block_after_first_chunk = true;
+    script_openai_reply(h.transport, {R"({"action":"point","element_id":1})"});
+    h.controller->submit_voice_text("Where is Display?", fixture.window);
+    REQUIRE(h.pump_until([&] { return h.transport.calls == 1; }));
+    // Changing capture exclusions mid-flight invalidates and cancels the observation.
+    h.ui("settings.set_capture", {{"exclusions", {"Buddy guard test"}}, {"send_preview", false}});
+    REQUIRE(h.pump_until([&] {
+        MSG message{};
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+        return !h.controller->chat_in_progress();
+    }));
+    CHECK(point_calls == 0);
+}
+
+TEST_CASE("named guidance shows one verified target per spoken next", "[.guidance-desktop]") {
+    struct DpiScope {
+        DPI_AWARENESS_CONTEXT previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        ~DpiScope() { if (previous) SetThreadDpiAwarenessContext(previous); }
+    } dpi;
+    REQUIRE(dpi.previous);
+    struct Fixture {
+        const HINSTANCE instance = GetModuleHandleW(nullptr);
+        static constexpr const wchar_t* class_name() { return L"BuddyNamedGuideTestWindow"; }
+        HWND window = nullptr;
+        Fixture() {
+            WNDCLASSW wc{};
+            wc.lpfnWndProc = DefWindowProcW;
+            wc.hInstance = instance;
+            wc.lpszClassName = class_name();
+            if (RegisterClassW(&wc)) {
+                window = CreateWindowExW(WS_EX_TOPMOST, class_name(), L"Buddy guidance fixture",
+                    WS_OVERLAPPEDWINDOW, 180, 140, 650, 280, nullptr, nullptr, instance, nullptr);
+            }
+        }
+        ~Fixture() {
+            if (window) DestroyWindow(window);
+            UnregisterClassW(class_name(), instance);
+        }
+    } fixture;
+    REQUIRE(fixture.window);
+    const HWND display = CreateWindowExW(0,L"BUTTON",L"Display",WS_CHILD|WS_VISIBLE|WS_TABSTOP,40,40,140,36,
+        fixture.window,nullptr,GetModuleHandleW(nullptr),nullptr);
+    REQUIRE(display);
+    const HWND scale = CreateWindowExW(0,L"BUTTON",L"Scale",WS_CHILD|WS_VISIBLE|WS_TABSTOP,385,140,140,36,
+        fixture.window,nullptr,GetModuleHandleW(nullptr),nullptr);
+    REQUIRE(scale);
+    const HWND original = GetForegroundWindow();
+    struct Restore { HWND hwnd; ~Restore() { if (hwnd && IsWindow(hwnd)) win::bring_to_foreground(hwnd); } } restore{original};
+    ShowWindow(fixture.window,SW_SHOWNORMAL);
+    REQUIRE(win::bring_to_foreground(fixture.window));
+    REQUIRE(GetForegroundWindow()==fixture.window);
+    OverlayWindow overlay(GetModuleHandleW(nullptr), theme::builtin_theme());
+    REQUIRE(overlay.create());
+
+    Harness h("guide-desktop");
+    std::vector<std::string> labels;
+    h.make_controller([&](auto& deps) {
+        deps.point_companion = [&](HWND window, const RECT& bounds, POINT center, std::string label) {
+            if (window!=fixture.window || !overlay.point_at(window,bounds,center,std::wstring(label.begin(),label.end()))) return false;
+            UpdateWindow(overlay.hwnd());
+            labels.push_back(std::move(label));
+            return true;
+        };
+        deps.stop_pointing = [&]{ overlay.return_to_cursor(); };
+    });
+    const auto wait = [&]{
+        return h.pump_until([&]{
+            MSG msg{};
+            while (PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){TranslateMessage(&msg); DispatchMessageW(&msg);}
+            return !h.controller->chat_in_progress();
+        });
+    };
+    REQUIRE(win::bring_to_foreground(fixture.window));
+    REQUIRE(SetWindowPos(fixture.window, HWND_TOPMOST, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE));
+    SetFocus(display);
+    REQUIRE(GetFocus() == display);
+    POINT pointer_at_start{};
+    REQUIRE(GetCursorPos(&pointer_at_start));
+    for (HWND button : {display, scale}) {
+        RECT bounds{};
+        REQUIRE(GetWindowRect(button, &bounds));
+        const POINT center{(bounds.left+ bounds.right)/2, (bounds.top+bounds.bottom)/2};
+        const HWND owner = GetAncestor(WindowFromPoint(center), GA_ROOT);
+        char class_name[128]{};
+        GetClassNameA(owner, class_name, static_cast<int>(std::size(class_name)));
+        INFO("fixture control center " << center.x << "," << center.y << "; hit class=" << class_name);
+        REQUIRE(owner == fixture.window);
+    }
+    h.controller->submit_voice_text("Guide me through Display, then Scale.", fixture.window);
+    REQUIRE(wait());
+    INFO(h.all_text_sent());
+    REQUIRE(labels == std::vector<std::string>{"Display"});
+    REQUIRE(h.of_type("guidance.step").size() == 1);
+    h.controller->submit_voice_text("Next step.", fixture.window);
+    REQUIRE(wait());
+    INFO(h.all_text_sent());
+    REQUIRE(labels == std::vector<std::string>{"Display","Scale"});
+    REQUIRE(h.of_type("guidance.step").size() == 2);
+    h.controller->submit_voice_text("Next step.", fixture.window);
+    REQUIRE(h.has("guidance.done"));
+    CHECK(h.of_type("guidance.done").back()["reason"] == "steps_finished");
+    CHECK(h.transport.calls == 0);
+    CHECK_FALSE(h.has("chat.started"));
+    CHECK(GetForegroundWindow()==fixture.window);
+    CHECK(GetFocus()==display);
+    POINT pointer_at_end{};
+    REQUIRE(GetCursorPos(&pointer_at_end));
+    CHECK(pointer_at_start.x == pointer_at_end.x);
+    CHECK(pointer_at_start.y == pointer_at_end.y);
+}
+
+TEST_CASE("point me to is treated as pointing, even without a foreground anchor", "[controller][voice][pointing]") {
+    Harness h("point-me-to");
+    h.controller->submit_voice_text("Point me to Obsidian.");
+    CHECK(h.captions == std::vector<std::string>{"Keep the target app open"});
+    CHECK_FALSE(h.has("chat.started"));
+    CHECK(h.transport.calls == 0);
+}
+
+TEST_CASE("a repeated locator opening never falls back to chat", "[controller][voice][pointing]") {
+    Harness h("repeated-locator");
+    h.controller->submit_voice_text("Where, where is Obsidian?");
+    CHECK(h.captions == std::vector<std::string>{"Keep the target app open"});
+    CHECK_FALSE(h.has("chat.started"));
+    CHECK(h.transport.calls == 0);
+}
+
+TEST_CASE("explicit taskbar speech does not fall back to normal chat after losing focus", "[controller][voice][pointing]") {
+    Harness h("point-taskbar-focus");
+    h.controller->submit_voice_text("Point at Obsidian on the taskbar.");
+    CHECK(h.captions == std::vector<std::string>{"Keep the target app open"});
+    CHECK_FALSE(h.has("chat.started"));
+    CHECK(h.transport.calls == 0);
+}
+
+TEST_CASE("taskbar pointing resolves a visible app without changing desktop focus", "[.pointing-taskbar]") {
+    char argv[100]{};
+    const DWORD count = GetEnvironmentVariableA("BUDDY_TASKBAR_TEST_TARGET", argv, sizeof(argv));
+    REQUIRE(count > 0);
+    REQUIRE(count < sizeof(argv));
+    const std::string label(argv, count);
+    const HWND foreground = GetForegroundWindow();
+    REQUIRE(foreground);
+    HWND pointed_bar = nullptr;
+    POINT pointed_at{};
+    std::string pointed_label;
+    OverlayWindow overlay(GetModuleHandleW(nullptr), theme::builtin_theme());
+    REQUIRE(overlay.create());
+    overlay.set_palette("#ff0000", "#ffffff", "#ffffff");
+    Harness h("point-taskbar-live");
+    h.make_controller([&](AppController::Deps& deps) {
+        deps.point_taskbar = [&](HWND expected, HWND bar, const RECT& bounds, POINT center, std::string name) {
+            CHECK(expected == foreground);
+            pointed_bar = bar;
+            pointed_at = center;
+            pointed_label = std::move(name);
+            return overlay.point_at(bar, bounds, center, L"", 1000, expected);
+        };
+    });
+    h.ui("settings.set_provider",
+         {{"provider","local"},{"base_url","http://127.0.0.1:9931/v1"},{"model","fixture"}});
+    h.transport.on_request = [&](int) {
+        int matched_id = 0;
+        const auto req = json::parse(h.transport.last_request.body, nullptr, false);
+        if (req.is_object() && req.contains("messages") && req["messages"].is_array() && req["messages"].size() >= 2) {
+            const auto user_payload = json::parse(req["messages"].back().value("content", ""), nullptr, false);
+            if (user_payload.is_object() && user_payload.contains("controls") && user_payload["controls"].is_array()) {
+                for (const auto& ctrl : user_payload["controls"]) {
+                    if (ctrl.value("where", "") == "taskbar" &&
+                        buddy::text::to_lower_ascii(ctrl.value("label", "")) == buddy::text::to_lower_ascii(label)) {
+                        matched_id = ctrl.value("id", 0);
+                        break;
+                    }
+                }
+            }
+        }
+        REQUIRE(matched_id > 0);
+        script_openai_reply(h.transport, {json{{"action","point"},{"element_id",matched_id},{"cue","Open " + label}}.dump()});
+    };
+    h.controller->submit_voice_text("Point at " + label + " on the taskbar.", foreground);
+    REQUIRE(h.controller->chat_in_progress());
+    REQUIRE(h.pump_until([&] {return !h.controller->chat_in_progress();}));
+    INFO(h.all_text_sent());
+    REQUIRE(pointed_bar);
+    CHECK(IsWindowVisible(overlay.hwnd()));
+    CHECK((GetWindowLongPtrW(overlay.hwnd(), GWL_EXSTYLE) & WS_EX_NOACTIVATE) != 0);
+    CHECK(pointed_label == label);
+    CHECK(GetAncestor(WindowFromPoint(pointed_at), GA_ROOT) == pointed_bar);
+    RECT overlay_bounds{};
+    REQUIRE(GetWindowRect(overlay.hwnd(), &overlay_bounds));
+    CHECK(PtInRect(&overlay_bounds, pointed_at));
+    UpdateWindow(overlay.hwnd());
+    const POINT ring_center{pointed_at.x - overlay_bounds.left, pointed_at.y - overlay_bounds.top};
+    bool ring_at_icon = false;
+    HDC overlay_dc = GetDC(overlay.hwnd());
+    REQUIRE(overlay_dc);
+    for (int dx = 6; dx <= 11; ++dx) {
+        const COLORREF pixel = GetPixel(overlay_dc, ring_center.x + dx, ring_center.y);
+        if (GetRValue(pixel) > 160 && GetGValue(pixel) < 80 && GetBValue(pixel) < 80) ring_at_icon = true;
+    }
+    ReleaseDC(overlay.hwnd(), overlay_dc);
+    CHECK(ring_at_icon);
+    CHECK(GetForegroundWindow() == foreground);
+    CHECK(h.transport.calls == 1);
+    CHECK(h.opened_main.empty());
+    CHECK_FALSE(h.has("chat.started"));
+}
+
 TEST_CASE("controller: a spoken question is sent like a typed one", "[controller][voice]") {
     Harness h("voice-submit");
     h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "sk-ant-test";
@@ -1223,6 +1831,32 @@ TEST_CASE("controller: a spoken question is sent like a typed one", "[controller
     h.sent.clear();
     h.controller->submit_voice_text(" \n ");
     CHECK(h.sent.empty());
+}
+
+TEST_CASE("voice makes one model request even if its drawing is invalid", "[controller][voice][drawing]") {
+    Harness h("voice-one-model-request");
+    int reveals = 0;
+    h.make_controller([&](auto& deps) { deps.reveal_drawing = [&] { ++reveals; }; });
+    h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "test";
+    script_reply(h.transport, {"A wheel turns.<buddy_canvas>{\"steps\":[]}</buddy_canvas>"});
+    h.controller->submit_voice_text("Explain how a wheel turns.");
+    REQUIRE(h.wait_for_reply());
+    CHECK(h.transport.calls == 1);
+    CHECK(h.of_type("chat.started").size() == 1);
+    CHECK(h.of_type("chat.done").size() == 1);
+    CHECK(h.spoken == std::vector<std::string>{"A wheel turns."});
+    CHECK(reveals == 0);
+}
+
+TEST_CASE("spoken locator variants do not ask the lesson model", "[controller][voice][pointing]") {
+    for (const auto* wording : {"Find me to Obsidian.", "Where can I find Obsidian?",
+                                "Show me where to find Obsidian on the taskbar."}) {
+        Harness h("voice-locator-variant");
+        h.controller->submit_voice_text(wording);
+        CHECK(h.captions == std::vector<std::string>{"Keep the target app open"});
+        CHECK_FALSE(h.has("chat.started"));
+        CHECK(h.transport.calls == 0);
+    }
 }
 
 TEST_CASE("controller: a spoken question that cannot be sent says why", "[controller][voice]") {
@@ -1278,7 +1912,7 @@ TEST_CASE("controller: a finished reply is read aloud, unless muted", "[controll
     CHECK(preparations == 1);
     CHECK(reveals == 0);
     CHECK(h.spoken == std::vector<std::string>{"Hello world"});
-    CHECK(h.captions == std::vector<std::string>{"Hello world"});
+    CHECK(h.captions == std::vector<std::string>{"Speaking"});
 
     h.controller->set_muted(true);
     h.sent.clear();
@@ -1288,7 +1922,7 @@ TEST_CASE("controller: a finished reply is read aloud, unless muted", "[controll
     CHECK(preparations == 1);
     CHECK(reveals == 0);
     CHECK(h.spoken.size() == 1);   // nothing new
-    CHECK(h.captions == std::vector<std::string>{"Hello world", "Quiet"});
+    CHECK(h.captions == std::vector<std::string>{"Speaking", "Reply ready"});
 }
 
 TEST_CASE("controller: markdown replies are spoken as plain text", "[controller][voice]") {
@@ -1298,28 +1932,28 @@ TEST_CASE("controller: markdown replies are spoken as plain text", "[controller]
     h.ui("chat.send", {{"request_id", "r1"}, {"text", "where"}});
     REQUIRE(h.wait_for_reply());
     CHECK(h.spoken == std::vector<std::string>{"Click File, then New."});
-    CHECK(h.captions == std::vector<std::string>{"Click File, then New."});
+    CHECK(h.captions == std::vector<std::string>{"Speaking"});
 }
 
-TEST_CASE("controller: a code reply is spoken but not captioned", "[controller][voice]") {
+TEST_CASE("controller: a code reply never puts its content in the cursor capsule", "[controller][voice]") {
     Harness h("speak-code");
     h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "sk-ant-test";
     script_reply(h.transport, {"Sure.\n```cpp\nint x = 1;\n```\n"});
     h.ui("chat.send", {{"request_id", "r1"}, {"text", "code"}});
     REQUIRE(h.wait_for_reply());
     CHECK(h.spoken == std::vector<std::string>{"Sure."});
-    CHECK(h.captions.empty());
+    CHECK(h.captions == std::vector<std::string>{"Speaking"});
 }
 
-TEST_CASE("controller: desktop captions for short replies leave the drawing canvas alone",
+TEST_CASE("controller: brief reply status leaves the drawing canvas alone",
           "[controller][m4]") {
-    SECTION("short plain text becomes a caption") {
+    SECTION("short plain text still shows only a status cue") {
         Harness h("captions-first-short");
         h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "k";
         script_reply(h.transport, {"Click File, then New."});
         h.ui("chat.send", {{"request_id", "r1"}, {"text", "how do I start?"}}, ViewId::Panel);
         REQUIRE(h.wait_for_reply());
-        CHECK(h.captions == std::vector<std::string>{"Click File, then New."});
+        CHECK(h.captions == std::vector<std::string>{"Speaking"});
         CHECK(h.hidden.empty());
         CHECK(h.of_type("chat.done").back()["expand_available"] == false);
     }
@@ -1330,7 +1964,7 @@ TEST_CASE("controller: desktop captions for short replies leave the drawing canv
         script_reply(h.transport, {"```cpp\nint answer = 42;\n```"});
         h.ui("chat.send", {{"request_id", "r1"}, {"text", "show code"}}, ViewId::Panel);
         REQUIRE(h.wait_for_reply());
-        CHECK(h.captions.empty());
+        CHECK(h.captions == std::vector<std::string>{"Speaking"});
         CHECK(h.hidden.empty());
         CHECK(h.of_type("chat.done").back()["expand_available"] == false);
     }
@@ -1374,4 +2008,171 @@ TEST_CASE("controller: voice.cancel reaches the shell", "[controller][voice]") {
     h.ui("voice.cancel", json::object(), ViewId::Panel);
     CHECK(h.voice_cancels == 1);
     CHECK(h.sent.empty());
+}
+
+TEST_CASE("natural pointing Windows audit", "[.natural-point-audit]") {
+    using Clock = std::chrono::steady_clock;
+    const auto audit = std::filesystem::temp_directory_path() / "BuddyPointingAudit";
+    const bool after = std::filesystem::exists(audit / "after");
+    struct Window {
+        HWND hwnd = CreateWindowExW(0, L"Static", L"Buddy QA target", WS_OVERLAPPEDWINDOW,
+            90, 90, 420, 230, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        ~Window() { if (hwnd) DestroyWindow(hwnd); }
+    } w;
+    REQUIRE(w.hwnd);
+    const HWND new_chat = CreateWindowExW(0, L"BUTTON", L"New Chat", WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+        55, 65, 125, 40, w.hwnd, nullptr, GetModuleHandleW(nullptr), nullptr);
+    REQUIRE(new_chat);
+    const HWND original = GetForegroundWindow();
+    ShowWindow(w.hwnd, SW_SHOWNORMAL);
+    REQUIRE(win::bring_to_foreground(w.hwnd));
+    SetFocus(new_chat);
+    REQUIRE(GetFocus() == new_chat);
+    struct Restore { HWND hwnd; ~Restore() { if (hwnd && IsWindow(hwnd)) win::bring_to_foreground(hwnd); } } restore{original};
+    OverlayWindow overlay(GetModuleHandleW(nullptr), theme::builtin_theme());
+    REQUIRE(overlay.create());
+    auto tick = [&] {
+        MSG m{};
+        while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
+    };
+    WinHttpTransport network(L"Buddy natural-point audit");
+    wchar_t local[32768]{};
+    const DWORD size = GetEnvironmentVariableW(L"LOCALAPPDATA", local, static_cast<DWORD>(std::size(local)));
+    REQUIRE(size > 0);
+    REQUIRE(size < std::size(local));
+    ManagedWhisper whisper(network, std::filesystem::path(local) / L"Buddy" / L"whisper");
+    whisper.configure({}, true);
+    REQUIRE(whisper.prepare());
+    struct TraceTransport : IHttpTransport {
+        WinHttpTransport& net;
+        explicit TraceTransport(WinHttpTransport& n) : net(n) {}
+        int calls = 0, chunks = 0, status = 0;
+        std::string model, first_body;
+        HttpResponse send(const HttpRequest& r, const HttpHandlers& cb, std::stop_token stop) override {
+            ++calls;
+            model = json::parse(r.body).value("model", "");
+            auto req = r;
+            req.idle_timeout_ms = 6000;
+            const auto response = net.send(req, {
+                [&](int s, std::string_view ct){status=s;if(cb.on_head)cb.on_head(s,ct);},
+                [&](std::string_view piece){++chunks;if(first_body.size()<2048)first_body.append(piece);
+                    if(cb.on_chunk)cb.on_chunk(piece);}
+            }, stop);
+            return response;
+        }
+    };
+    const std::vector<std::string> requests{"Where is the new chat?", "Point to Obsidian", "Point to clock on screen",
+        "Point to nonexistent violet lighthouse"};
+    for (std::size_t n = 0; n < (after ? 4u : 3u); ++n) {
+        for (bool spoken : {false,true}) {
+            tick();
+            INFO(requests[n] << " voice=" << spoken);
+            REQUIRE(GetForegroundWindow() == w.hwnd);
+            TraceTransport connection(network);
+            Harness h("natural-audit-" + std::to_string(n) + (spoken ? "-voice" : "-typed"));
+            auto started = Clock::now();
+            long long first = -1, terminal = -1, transcription = 0, first_chat_text = -1;
+            std::string seen, route;
+            bool mouse_stable_during_overlay = true;
+            auto elapsed = [&] {return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-started).count();};
+            auto feedback = [&](const std::string& label, bool end) {
+                if (first < 0) first = elapsed();
+                if (end) { terminal = elapsed(); seen = label; }
+            };
+            auto checked_overlay = [&](const auto& draw) {
+                POINT before{}, after_paint{};
+                REQUIRE(GetPhysicalCursorPos(&before));
+                const bool ok = draw();
+                UpdateWindow(overlay.hwnd());
+                REQUIRE(GetPhysicalCursorPos(&after_paint));
+                mouse_stable_during_overlay = mouse_stable_during_overlay &&
+                    before.x == after_paint.x && before.y == after_paint.y;
+                return ok;
+            };
+            h.make_controller([&](AppController::Deps& deps) {
+                deps.transport = &connection;
+                deps.capture_foreground_window = [&](ViewId){return w.hwnd;};
+                deps.leave_for_pointing = [&](ViewId, HWND) {};
+                deps.stop_pointing = [&]{overlay.return_to_cursor();};
+                deps.show_caption = [&](std::string note) {
+                    if (note.empty()) return;
+                    checked_overlay([&] { overlay.set_caption(std::wstring(note.begin(), note.end())); return true; });
+                    feedback(note, note != "Looking…" && note != "Looking..." && note != "Looking");
+                };
+                deps.point_companion = [&](HWND hwnd,const RECT& r,POINT pt,std::string label) {
+                    if (!checked_overlay([&] {return overlay.point_at(hwnd,r,pt,std::wstring(label.begin(),label.end()));})) return false;
+                    feedback(label,true); route="active-control"; return true;
+                };
+                deps.point_taskbar = [&](HWND fg,HWND bar,const RECT& r,POINT pt,std::string label) {
+                    if (!checked_overlay([&] {return overlay.point_at(bar,r,pt,std::wstring(label.begin(),label.end()),5000,fg);})) return false;
+                    feedback(label,true); route="taskbar"; return true;
+                };
+            });
+            h.ui("settings.set_provider", {{"provider","local"},{"base_url","http://127.0.0.1:9931/v1"},
+                {"model","google/gemma-4-12B-it-qat-q4_0-gguf:Q4_0"}});
+            h.sent.clear();
+            // Sample only after the operator's most recent keyboard or pointer activity.
+            if (after) {
+                const auto until = Clock::now() + std::chrono::seconds(10);
+                LASTINPUTINFO idle{sizeof(idle)};
+                while (Clock::now() < until && GetLastInputInfo(&idle) && GetTickCount() - idle.dwTime < 1200) {
+                    tick();
+                    Sleep(20);
+                }
+            }
+            POINT cursor_before{}, cursor_after{};
+            REQUIRE(GetPhysicalCursorPos(&cursor_before));
+            const HWND keyboard_before = GetFocus();
+            REQUIRE(keyboard_before == new_chat);
+            std::string input = requests[n];
+            started = Clock::now();
+            if (spoken) {
+                std::ifstream audio(audit / (std::to_string(n)+".wav"), std::ios::binary);
+                const std::vector<std::uint8_t> wav{std::istreambuf_iterator<char>(audio), {}};
+                REQUIRE_FALSE(wav.empty());
+                const auto words = whisper.transcribe(wav, {});
+                REQUIRE(words.ok);
+                transcription = elapsed();
+                input = words.text;
+                h.controller->submit_voice_text(input, w.hwnd);
+            } else {
+                h.ui("chat.send", {{"request_id","typed-audit"},{"text",input}});
+            }
+            bool saw_chat = false;
+            const auto observe = [&] {
+                tick();
+                if (!saw_chat && h.has("chat.started")) { saw_chat = true; if (!spoken && first < 0) first = elapsed(); }
+                if (first_chat_text < 0 && h.has("chat.delta")) first_chat_text = elapsed();
+                return !h.controller->chat_in_progress();
+            };
+            const bool finished = h.pump_until(observe);
+            if (!finished) {
+                const std::string id = spoken ? "voice_1" : "typed-audit";
+                h.ui("chat.cancel", {{"request_id",id}});
+                REQUIRE(h.pump_until(observe));
+            }
+            tick();
+            REQUIRE(GetPhysicalCursorPos(&cursor_after));
+            const bool same_cursor = cursor_before.x == cursor_after.x && cursor_before.y == cursor_after.y;
+            const bool same_focus = GetForegroundWindow() == w.hwnd && GetFocus() == keyboard_before;
+            std::cout << "AUDIT " << json{{"input",input},{"requested",requests[n]},{"spoken",spoken},
+                {"transcription_ms",transcription},{"first_visible_ms",first},{"chat_text_ms",first_chat_text},{"result_ms",terminal},
+                {"model",connection.model},{"model_reported",connection.first_body.find(connection.model)!=std::string::npos && !connection.model.empty()},
+                {"calls",connection.calls},{"http",connection.status},{"chunks",connection.chunks},
+                {"finished_before_5s",finished},{"seen",seen},{"same_focus",same_focus},{"same_mouse",same_cursor},
+                {"mouse_stable_during_overlay",mouse_stable_during_overlay},
+                {"cursor_from",{cursor_before.x,cursor_before.y}},{"cursor_to",{cursor_after.x,cursor_after.y}},
+                {"route",route.empty()?(after?"no-match":(saw_chat?"chat":"pointing")):route}}.dump() << std::endl;
+            if (after) {
+                CHECK(connection.calls == 0);
+                CHECK(same_focus);
+                CHECK(mouse_stable_during_overlay);
+                CHECK(terminal >= transcription);
+                CHECK(terminal-transcription < 2000);
+                CHECK(seen == std::vector<std::string>{"New Chat","Obsidian","Clock","Can't find it"}[n]);
+                if (n == 3) CHECK(h.spoken == std::vector<std::string>{"I can't find it on screen."});
+            }
+            overlay.return_to_cursor();
+        }
+    }
 }

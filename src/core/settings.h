@@ -37,6 +37,7 @@ struct Settings {
     // contacted only when the user records something with the voice shortcut.
     std::string voice_base_url = "http://127.0.0.1:8000/v1";
     std::string voice_model = "whisper-1";
+    std::string voice_mode;   // empty (legacy/ask), managed, external, or off
 
     std::string speech_provider = "kokoro";
     std::string eleven_voice;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <string_view>
 #include "core/element_grounding.h"
 
 // UIA-based element grounder.
@@ -26,7 +27,17 @@ public:
         int                  frame_stride
     ) override;
 
+    // Exact, case-insensitive accessibility label query scoped to one window.
+    std::vector<GroundedElement> named_controls(void* hwnd, std::string_view label);
+    // Bounded button labels, for local clarification after an exact lookup misses.
+    std::vector<GroundedElement> hint_buttons(void* hwnd);
+    // Read only the app buttons, or the system tray peers when looking for the clock.
+    std::vector<GroundedElement> taskbar_apps(void* hwnd, bool clock = false);
+    // Enumerate visible taskbar apps, Start, Search, and Clock controls on one Explorer bar.
+    std::vector<GroundedElement> taskbar_controls(void* hwnd);
+
 private:
+    std::vector<GroundedElement> matching_controls(void* hwnd, int property, std::wstring_view value, int control_type = 0);
     // IUIAutomation COM object; held as void* so the header does not pull in UIAutomation.h.
     void* automation_ = nullptr;   // IUIAutomation*, AddRef'd in ctor, Released in dtor
 

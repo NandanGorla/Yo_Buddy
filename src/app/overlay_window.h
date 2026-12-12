@@ -26,6 +26,10 @@ public:
     void clear();
     void set_indicator(bool enabled);
     void set_listening(bool listening);
+    // Screen coordinates; the companion moves, never the system cursor.
+    bool point_at(HWND window, const RECT& observed_window, POINT target, std::wstring caption,
+                  DWORD hold_ms = 8000, HWND taskbar_reference_foreground = nullptr);
+    void return_to_cursor();
     void set_caption(std::wstring text, DWORD duration_ms = 5000);
     void set_palette(std::string ring, std::string dot, std::string caption);
     void set_theme(const theme::Theme& theme);
@@ -56,6 +60,14 @@ private:
     bool manual_indicator_ = false;
     bool listening_ = false;
     bool animation_timer_running_ = false;
+    HWND point_window_ = nullptr;
+    HWND point_foreground_ = nullptr;
+    RECT point_window_bounds_{};
+    POINT point_target_{};
+    ULONGLONG point_until_ = 0;
+#ifndef NDEBUG
+    bool point_paint_reported_ = false;
+#endif
     POINT indicator_{};
     POINT indicator_target_{};
     bool indicator_positioned_ = false;

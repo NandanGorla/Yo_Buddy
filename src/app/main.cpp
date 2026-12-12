@@ -6,6 +6,7 @@
 //   - the main window with chat and settings, opened from the tray (app/main_window.*)
 // Both are views of the same AppController, so they always show the same conversation.
 
+#include <atomic>
 #include <cwctype>
 #include <memory>
 #include <string>
@@ -26,6 +27,7 @@
 #include "platform/credential_store.h"
 #include "platform/elevenlabs_player.h"
 #include "platform/paths.h"
+#include "platform/managed_whisper.h"
 #include "platform/kokoro_voice.h"
 #include "platform/wasapi_recorder.h"
 #include "platform/win_text.h"
@@ -47,9 +49,11 @@ constexpr UINT kCmdMute = 1003;
 constexpr UINT kCmdQuit = 1004;
 constexpr UINT kCmdCancelVoice = 1005;
 constexpr UINT kCmdOpenPanel = 1006;
+constexpr UINT kCmdSetupWhisper = 1007;
 constexpr UINT kTrayIconId = 1;
-// Runs only while the microphone is recording.
+// Polls the hotkey while recording and foreground changes until transcription is complete.
 constexpr UINT_PTR kVoiceTimer = 7;
+constexpr UINT_PTR kWhisperSetupTimer = 8;
 constexpr UINT kVoicePollMs = 16;
 
 // The real RegisterHotKey behind hotkey::IRegistrar.
@@ -142,6 +146,20 @@ public:
             if (view == ViewId::Main && main_) return main_->capture_target_window();
             return GetForegroundWindow();
         };
+        deps.point_companion = [this](HWND window, const RECT& observed_window, POINT target, std::string label) {
+            return overlay_ && overlay_->point_at(window, observed_window, target, win::widen(label));
+        };
+        deps.point_taskbar = [this](HWND foreground, HWND taskbar, const RECT& bounds, POINT target, std::string label) {
+            return overlay_ && overlay_->point_at(taskbar, bounds, target, win::widen(label), 5000, foreground);
+        };
+        deps.stop_pointing = [this] { if (overlay_) overlay_->return_to_cursor(); };
+        deps.leave_for_pointing = [this](ViewId view, HWND target) {
+            if (view == ViewId::Panel) {
+                if (panel_) panel_->hide(panel_->capture_target_window() == target);
+            } else if (main_) {
+                main_->hide(main_->capture_target_window() == target);
+            }
+        };
         deps.open_main = [this](bool settings) { open_main(settings); };
         deps.open_panel = [this] { if (panel_) panel_->show_at_cursor(); };
         deps.speak = [this](std::string text) { speak(std::move(text)); };
@@ -215,15 +233,19 @@ public:
         // Voice: the microphone, the speech-to-text server on this PC, and the session that
         // ties them to the shortcut. sync_shell() below gives them the stored settings.
         recorder_ = std::make_unique<WasapiRecorder>();
-        transcriber_ = std::make_unique<LocalTranscriber>(*transport_, TranscriptionConfig{});
+        transcriber_ = std::make_unique<ManagedWhisper>(*transport_, paths::data_dir() / L"whisper");
         voice_ = std::make_unique<VoiceSession>(
             *recorder_, *transcriber_,
             VoiceSession::Callbacks{
                 [this](VoiceSession::State state, const std::string& error) { on_voice_state(state, error); },
                 [this](std::string text) {
                     if (!dispatcher_) return;
-                    dispatcher_->post([this, text = std::move(text)] {
-                        if (controller_) controller_->submit_voice_text(text);
+                    const auto generation = voice_generation_.load();
+                    dispatcher_->post([this, generation, text = std::move(text)] {
+                        if (!controller_ || generation != voice_generation_.load()) return;
+                        check_voice_foreground();
+                        controller_->submit_voice_text(text, voice_window_);
+                        voice_window_ = nullptr;
                     });
                 }});
 
@@ -295,7 +317,7 @@ private:
         }
         if (main_) main_->apply_theme();
         if (overlay_) overlay_->set_theme(controller_->active_theme());
-        if (transcriber_) transcriber_->configure({s.voice_base_url, s.voice_model});
+        if (transcriber_) transcriber_->configure({s.voice_base_url, s.voice_model}, s.voice_mode == "managed");
         if (speech_) {
             speech_->configure(s.speech_voice, s.speech_rate);
             speech_->set_muted(s.muted || s.speech_provider != "kokoro");
@@ -369,6 +391,7 @@ private:
         AppendMenuW(menu, MF_STRING, kCmdSettings, L"Settings");
         AppendMenuW(menu, MF_STRING | (controller_->settings().muted ? MF_CHECKED : 0), kCmdMute, L"Mute");
         AppendMenuW(menu, MF_STRING, kCmdCancelVoice, L"Cancel voice");
+        AppendMenuW(menu, MF_STRING, kCmdSetupWhisper, L"Set up local Whisper...");
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING, kCmdQuit, L"Quit");
         SetMenuDefaultItem(menu, kCmdOpen, FALSE);
@@ -390,6 +413,7 @@ private:
                 sync_shell();
                 break;
             case kCmdCancelVoice: cancel_voice(); break;
+            case kCmdSetupWhisper: offer_whisper_setup(); break;
             case kCmdQuit: DestroyWindow(host_); break;
             default: break;
         }
@@ -399,7 +423,11 @@ private:
         log::info("quitting");
         // Voice first: a recording in progress is dropped (never sent), and speech goes quiet.
         KillTimer(host_, kVoiceTimer);
+        KillTimer(host_, kWhisperSetupTimer);
+        if (whisper_setup_job_) { CloseHandle(whisper_setup_job_); whisper_setup_job_ = nullptr; }
+        if (whisper_setup_) { CloseHandle(whisper_setup_); whisper_setup_ = nullptr; }
         voice_.reset();
+        transcriber_.reset();
         cloud_speech_.reset();
         speech_.reset();
         if (controller_) controller_->shutdown();   // also releases the hotkey
@@ -440,6 +468,7 @@ private:
 
             case WM_TIMER:
                 if (wparam == kVoiceTimer) on_voice_timer();
+                if (wparam == kWhisperSetupTimer) finish_whisper_setup_if_ready();
                 return 0;
 
             case win::kMsgTray:
@@ -476,17 +505,124 @@ private:
 
     // ---- voice ----
 
+    void offer_whisper_setup() {
+        if (!controller_ || !transcriber_ || whisper_setup_) return;
+        if (voice_ && (voice_->state() == VoiceSession::State::Listening ||
+                       voice_->state() == VoiceSession::State::Transcribing)) {
+            notify(L"Local Whisper setup", L"Finish or cancel the current recording first.");
+            return;
+        }
+        const bool installed = transcriber_->installed();
+        const auto text = installed
+            ? L"Use the installed local Whisper model for speech recognition? Buddy will start and stop it automatically."
+            : L"Set up Whisper for on-device speech recognition? Buddy will download the official Windows helper and reuse a verified cached model if available. Otherwise, the model download is about 148 MB.";
+        if (MessageBoxW(host_, text, L"Buddy - local speech recognition",
+                        MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) {
+            if (controller_->settings().voice_mode.empty()) controller_->set_managed_whisper(false);
+            return;
+        }
+        if (installed) { activate_whisper(); return; }
+        wchar_t system[MAX_PATH]{};
+        if (!GetSystemDirectoryW(system, MAX_PATH)) return;
+        const auto powershell = std::filesystem::path(system) / L"WindowsPowerShell" / L"v1.0" / L"powershell.exe";
+        const auto script = paths::exe_dir() / L"setup_whisper.ps1";
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(script, ec)) {
+            notify(L"Local Whisper setup", L"The setup script is missing. Rebuild or repair Buddy.");
+            return;
+        }
+        auto cmd = L"\"" + powershell.wstring() + L"\" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" +
+                   script.wstring() + L"\" -DataDir \"" + paths::data_dir().wstring() + L"\"";
+        HANDLE job = CreateJobObjectW(nullptr, nullptr);
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        STARTUPINFOW si{sizeof(si)};
+        PROCESS_INFORMATION pi{};
+        if (!job || !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) ||
+            !CreateProcessW(powershell.c_str(), cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | CREATE_SUSPENDED,
+                            nullptr, paths::data_dir().c_str(), &si, &pi)) {
+            if (job) CloseHandle(job);
+            notify(L"Local Whisper setup", L"Could not start the installer.");
+            return;
+        }
+        const bool running = AssignProcessToJobObject(job, pi.hProcess) &&
+                             ResumeThread(pi.hThread) != static_cast<DWORD>(-1);
+        CloseHandle(pi.hThread);
+        if (!running) {
+            TerminateProcess(pi.hProcess, 1);
+            CloseHandle(pi.hProcess);
+            CloseHandle(job);
+            notify(L"Local Whisper setup", L"Could not run the isolated installer.");
+            return;
+        }
+        whisper_setup_job_ = job;
+        whisper_setup_ = pi.hProcess;
+        if (!SetTimer(host_, kWhisperSetupTimer, 300, nullptr)) {
+            CloseHandle(whisper_setup_job_);
+            CloseHandle(whisper_setup_);
+            whisper_setup_ = whisper_setup_job_ = nullptr;
+            notify(L"Local Whisper setup", L"Could not track setup. Try again.");
+            return;
+        }
+        notify(L"Local Whisper setup", L"Preparing local speech recognition. You can keep using chat.");
+    }
+
+    void activate_whisper() {
+        const auto& settings = controller_->settings();
+        transcriber_->configure({settings.voice_base_url, settings.voice_model}, true);
+        if (!transcriber_->prepare()) {
+            transcriber_->configure({settings.voice_base_url, settings.voice_model}, settings.voice_mode == "managed");
+            notify(L"Local Whisper", L"The helper could not start. Check Buddy's setup files.");
+            return;
+        }
+        controller_->set_managed_whisper(true);
+        notify(L"Local Whisper", L"Set up. Use your voice shortcut to try it.");
+    }
+
+    void finish_whisper_setup_if_ready() {
+        if (!whisper_setup_ || WaitForSingleObject(whisper_setup_, 0) == WAIT_TIMEOUT) return;
+        KillTimer(host_, kWhisperSetupTimer);
+        DWORD code = 1;
+        GetExitCodeProcess(whisper_setup_, &code);
+        CloseHandle(whisper_setup_);
+        CloseHandle(whisper_setup_job_);
+        whisper_setup_ = whisper_setup_job_ = nullptr;
+        if (code == 0 && transcriber_->installed()) activate_whisper();
+        else notify(L"Local Whisper setup", L"Setup failed. Chat and your other settings are unchanged. Try the tray setup again.");
+    }
+
     // The voice shortcut was pressed. Hold it to talk and release to send; a quick tap keeps
     // recording until the next press (core/push_to_talk.h).
     void on_voice_hotkey() {
         if (!voice_) return;
         const VoiceSession::State state = voice_->state();
-        if (state == VoiceSession::State::Transcribing) return;   // one question at a time
+        if (state == VoiceSession::State::Transcribing || whisper_setup_) return;
+        if (state != VoiceSession::State::Listening && controller_) {
+            const auto& settings = controller_->settings();
+            const auto chat = settings.active();
+            const bool legacy_default = settings.voice_base_url == "http://127.0.0.1:8000/v1" &&
+                                        settings.voice_model == "whisper-1";
+            if (settings.voice_mode.empty() && (legacy_default ||
+                (chat.base_url == settings.voice_base_url && chat.model == settings.voice_model))) {
+                offer_whisper_setup();
+                return;
+            }
+            if (settings.voice_mode == "off") {
+                notify(L"Voice is not configured", L"Choose Set up local Whisper in the tray or save a custom local server in Settings.");
+                return;
+            }
+            if (settings.voice_mode == "managed" && !transcriber_->prepare()) {
+                notify(L"Local Whisper", L"The helper is unavailable. Use Set up local Whisper from the tray.");
+                return;
+            }
+        }
         // The recording may have ended without the shortcut (cancelled from the tray, say).
         if (state != VoiceSession::State::Listening) push_to_talk_.reset();
 
         switch (push_to_talk_.on_press(GetTickCount64())) {
             case voice::PushToTalk::Action::Start:
+                ++voice_generation_;
+                voice_window_ = GetForegroundWindow();
                 if (controller_) controller_->pause_lesson();
                 stop_speech();
                 if (voice_->start()) {
@@ -501,10 +637,15 @@ private:
         }
     }
 
-    // Runs only while recording: watches for the shortcut being released, and for the recorder
-    // stopping by itself (its length limit, or the microphone going away).
+    void check_voice_foreground() {
+        if (voice_window_ != GetForegroundWindow()) voice_window_ = nullptr;
+    }
+
     void on_voice_timer() {
-        if (!voice_ || voice_->state() != VoiceSession::State::Listening) {
+        check_voice_foreground();
+        const auto state = voice_ ? voice_->state() : VoiceSession::State::Idle;
+        if (state == VoiceSession::State::Transcribing) return;
+        if (state != VoiceSession::State::Listening) {
             KillTimer(host_, kVoiceTimer);
             push_to_talk_.reset();
             return;
@@ -514,20 +655,23 @@ private:
             post_ui(protocol::voice_state("listening_toggle", ""));
         }
         if (action == voice::PushToTalk::Action::Stop || !voice_->capturing()) finish_voice_recording();
+        else if (overlay_ && recorder_->ready()) overlay_->set_listening(true);
     }
 
     void finish_voice_recording() {
-        KillTimer(host_, kVoiceTimer);
+        check_voice_foreground();
         push_to_talk_.reset();
         if (voice_) voice_->stop();   // sends what was recorded for transcription
     }
 
     // Tray and UI "Cancel voice": drop any recording or transcription, and stop talking.
     void cancel_voice() {
+        voice_window_ = nullptr;
+        if (voice_) voice_->cancel();
+        ++voice_generation_;
         if (controller_) controller_->pause_lesson();
         KillTimer(host_, kVoiceTimer);
         push_to_talk_.reset();
-        if (voice_) voice_->cancel();
         stop_speech();
     }
 
@@ -561,7 +705,11 @@ private:
             if (state == VoiceSession::State::Listening) code = "listening";
             else if (state == VoiceSession::State::Transcribing) code = "transcribing";
             else if (state == VoiceSession::State::Error) code = "error";
-            if (overlay_) overlay_->set_listening(state == VoiceSession::State::Listening);
+            if (overlay_) {
+                overlay_->set_listening(state == VoiceSession::State::Listening && recorder_ && recorder_->ready());
+                if (state == VoiceSession::State::Transcribing) overlay_->set_caption(L"Transcribing", 1800);
+                if (state == VoiceSession::State::Error) overlay_->set_caption(L"Voice input failed", 3000);
+            }
             post_ui(protocol::voice_state(code, error));
         });
     }
@@ -604,9 +752,12 @@ private:
     std::unique_ptr<kokoro::Narrator> speech_;
     std::unique_ptr<elevenlabs::Player> cloud_speech_;
     std::unique_ptr<WasapiRecorder> recorder_;
-    std::unique_ptr<LocalTranscriber> transcriber_;
-    std::unique_ptr<VoiceSession> voice_;
+    std::unique_ptr<ManagedWhisper> transcriber_;
+    HANDLE whisper_setup_ = nullptr, whisper_setup_job_ = nullptr;
     voice::PushToTalk push_to_talk_;
+    HWND voice_window_ = nullptr;  // UI thread only; invalidated when another app takes focus
+    std::atomic<unsigned> voice_generation_{0};
+    std::unique_ptr<VoiceSession> voice_;
 };
 
 // Debug builds only: BUDDY_PROFILE=<name> gives the run its own data folder, Credential Manager

@@ -51,6 +51,7 @@ bool WasapiRecorder::start() {
     samples_.clear();
     error_.clear();
     stop_requested_ = false;
+    ready_ = false;
     recording_ = true;
     thread_ = std::thread(&WasapiRecorder::capture, this);
     return true;
@@ -70,6 +71,11 @@ std::vector<std::int16_t> WasapiRecorder::stop() {
 bool WasapiRecorder::recording() const {
     std::lock_guard lock(mutex_);
     return recording_;
+}
+
+bool WasapiRecorder::ready() const {
+    std::lock_guard lock(mutex_);
+    return recording_ && ready_;
 }
 
 int WasapiRecorder::sample_rate() const {
@@ -194,6 +200,7 @@ void WasapiRecorder::capture() {
 
                 std::lock_guard lock(mutex_);
                 samples_.insert(samples_.end(), packet.begin(), packet.end());
+                if (frames != 0 && !stop_requested_) ready_ = true;
             }
         }
         client->Stop();

@@ -155,6 +155,10 @@ Settings from_json(std::string_view text, std::vector<std::string>* warnings) {
     }
     if (const auto it = root.find("muted"); it != root.end() && it->is_boolean()) s.muted = it->get<bool>();
     if (const auto it = root.find("voice"); it != root.end() && it->is_object()) {
+        if (const auto mode = it->find("mode"); mode != it->end() && mode->is_string()) {
+            const auto value = mode->get<std::string>();
+            if (value == "managed" || value == "external" || value == "off") s.voice_mode = value;
+        }
         if (const auto base = it->find("base_url"); base != it->end() && base->is_string()) {
             const url::BaseUrlResult parsed = url::parse_base_url(base->get_ref<const std::string&>());
             if (parsed.ok() && url::is_loopback_host(parsed.url->host)) s.voice_base_url = parsed.url->to_string();
@@ -252,7 +256,7 @@ std::string to_json(const Settings& settings) {
                          {"pinned", settings.panel_pinned},
                          {"captions_first", settings.captions_first}}},
                        {"muted", settings.muted},
-                       {"voice", {{"base_url", settings.voice_base_url}, {"model", settings.voice_model}}},
+                       {"voice", {{"base_url", settings.voice_base_url}, {"model", settings.voice_model}, {"mode", settings.voice_mode}}},
                        {"speech",
                         {{"voice", settings.speech_voice}, {"rate", settings.speech_rate},
                          {"provider", settings.speech_provider}, {"eleven_voice", settings.eleven_voice}}},

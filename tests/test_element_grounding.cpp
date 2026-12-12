@@ -82,3 +82,38 @@ TEST_CASE("MockGrounder: returns configured result", "[grounding]") {
     REQUIRE(r.elements.size() == 1);
     REQUIRE(r.elements[0].label == "Button");
 }
+
+TEST_CASE("grounding merges scaled crop coordinates without duplicating IDs", "[grounding]") {
+    using namespace buddy::grounding;
+    const std::vector<GroundedElement> uia{
+        {1,"Run",-220,160,60,20,"uia","Button"},
+        {2,"Run",-160,160,50,20,"uia","Button"},
+        {3,"Off crop",-301,160,20,20,"uia","Button"}};
+    const std::vector<GroundedElement> ocr{
+        {1," run ",40,30,30,10,"ocr",{}},
+        {2,"Build",10,9,20,10,"ocr",{}},
+        {3,"Invalid",-1,0,20,20,"ocr",{}}};
+    const std::vector<GroundedElement> vision{
+        {1,"Play icon",70,50,10,10,"vision",{}}};
+    const auto result = merge_observation({-300,100,400,200},200,100,uia,ocr,vision);
+    REQUIRE(result.size() == 4);
+    CHECK(result[0].id == 1);
+    CHECK(result[1].id == 2);
+    CHECK(result[2].id == 3);
+    CHECK(result[2].label == "Build");
+    CHECK(result[2].x == -280);
+    CHECK(result[2].y == 118);
+    CHECK(result[2].width == 40);
+    CHECK(result[3].id == 4);
+    CHECK(result[3].source == "vision");
+}
+
+TEST_CASE("grounding preserves a subpixel target and rejects invalid frame metadata", "[grounding]") {
+    using namespace buddy::grounding;
+    const std::vector<GroundedElement> ocr{{1,"Run",1,1,1,1,"ocr",{}}};
+    CHECK(merge_observation({200,100,5,5},0,10,{},ocr).empty());
+    const auto result = merge_observation({200,100,5,5},10,10,{},ocr);
+    REQUIRE(result.size() == 1);
+    CHECK(result[0].x == 200);
+    CHECK(result[0].width == 1);
+}

@@ -84,8 +84,12 @@ void MainWindow::show(bool open_settings) {
     }
 }
 
-void MainWindow::hide() {
+void MainWindow::hide(bool restore_focus) {
     if (!hwnd_) return;
+    // An explicit pointing request hands focus back before hiding, just as the canvas does.
+    if (restore_focus && GetForegroundWindow() == hwnd_ && previous_foreground_ &&
+        IsWindowVisible(previous_foreground_) && !IsIconic(previous_foreground_))
+        SetForegroundWindow(previous_foreground_);
     ShowWindow(hwnd_, SW_HIDE);
     webview_.set_visible(false);   // lets WebView2 stop rendering while hidden
 }

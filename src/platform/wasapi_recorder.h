@@ -30,6 +30,7 @@ public:
     bool start() override;
     std::vector<std::int16_t> stop() override;
     bool recording() const override;
+    bool ready() const;
     std::string error() const override;
     int sample_rate() const override;
 
@@ -43,6 +44,7 @@ private:
     std::string error_;
     int sample_rate_ = 16'000;
     bool recording_ = false;
+    bool ready_ = false;
     bool stop_requested_ = false;
 };
 

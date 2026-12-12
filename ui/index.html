@@ -149,7 +149,8 @@
         <span>Transcription model</span>
         <input type="text" id="voice-model-input" spellcheck="false" autocomplete="off" placeholder="whisper-1">
       </label>
-      <button type="button" class="btn btn-primary" id="save-voice-button">Save voice settings</button>
+      <button type="button" class="btn btn-primary" id="save-voice-button">Use this external local server</button>
+      <p class="hint" id="voice-mode-hint">For automatic local speech recognition, choose Set up local Whisper from the Buddy tray menu.</p>
       <p class="hint">Hold the voice shortcut while you speak and release it to send. A quick tap starts recording until you press the shortcut again. Recordings go only to this server, which must run on this PC.</p>
 
       <h3>Speech output</h3>
@@ -208,7 +209,7 @@
       </label>
       <label class="check">
         <input type="checkbox" id="captions-first-checkbox">
-        <span>Show short typed replies as desktop captions</span>
+        <span>Show brief reply status beside the cursor</span>
       </label>
       <p class="hint">Esc always hides the panel and returns to the app you were in.</p>
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <string>
@@ -60,10 +61,10 @@ public:
         IGuidanceCallbacks*                      callbacks     = nullptr;
         std::function<void(std::function<void()>)> run_on_ui;
         // (prompt, image_b64) → model reply text
-        std::function<std::string(std::string /*prompt*/, std::string /*image_b64*/)> send_to_model;
+        std::function<std::string(std::string /*prompt*/, std::string /*image_b64*/, std::stop_token)> send_to_model;
         // Captures one frame from the target window; returns BGRA8 frame or empty on error.
         // Called on the worker thread.
-        std::function<grounding::GroundingResult(void* /*hwnd*/)> capture_and_ground;
+        std::function<grounding::GroundingResult(void* /*hwnd*/, std::stop_token)> capture_and_ground;
     };
 
     explicit GuidanceLoop(Deps deps);
@@ -87,7 +88,8 @@ public:
 private:
     enum class State { Idle, Observing, Planning, Showing, Detecting, Done };
 
-    void work_observe_and_plan(); // runs on the worker thread
+    void launch_observation();
+    void work_observe_and_plan(std::stop_token stop); // runs on the worker thread
     void post_error(std::string code, std::string detail);
 
     Deps  deps_;
@@ -95,10 +97,9 @@ private:
     void* hwnd_  = nullptr;
     std::string goal_;
     int   step_number_  = 0;
-    bool  stop_request_ = false;
-
+    // A retired observation's queued UI callbacks must stay retired after restart.
     std::shared_ptr<std::atomic<bool>> alive_ =
-        std::make_shared<std::atomic<bool>>(true);
+        std::make_shared<std::atomic<bool>>(false);
     std::jthread worker_;
 };
 

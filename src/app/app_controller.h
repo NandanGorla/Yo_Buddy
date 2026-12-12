@@ -60,6 +60,10 @@ public:
         std::function<void()> reveal_drawing;
         std::function<void(const protocol::OverlayDebug&)> overlay_debug;
         std::function<HWND(ViewId)> capture_foreground_window;
+        std::function<bool(HWND, const RECT&, POINT, std::string)> point_companion;
+        std::function<bool(HWND, HWND, const RECT&, POINT, std::string)> point_taskbar;
+        std::function<void()> stop_pointing;
+        std::function<void(ViewId, HWND)> leave_for_pointing;
         std::function<capture::FrameResult(const capture::TargetResult&, int, std::stop_token)> capture_frame = capture::capture_one;
 
         // Voice (M3). Optional as well.
@@ -98,12 +102,12 @@ public:
     void set_panel_size(int width_dip, int height_dip);
     void set_panel_pinned(bool pinned);
     void set_muted(bool muted);
+    void set_managed_whisper(bool enabled);
     void report_playback(std::string status);
     void pause_lesson();
-    // Sends transcribed speech as a chat message, as if it had been typed. When it cannot be
-    // sent (a reply is still running, no model chosen, ...) the reason goes out as a voice.state
-    // error, because no window sent the request and so none would show a chat.error for it.
-    void submit_voice_text(std::string_view spoken);
+    // Explicit pointing commands use the foreground captured by push-to-talk, never chat focus.
+    // Other speech goes to normal chat.
+    void submit_voice_text(std::string_view spoken, HWND voice_window = nullptr);
 
     // Stops a running chat and waits for its worker. Call before the UI goes away.
     void shutdown();
@@ -158,6 +162,16 @@ private:
         std::string code;      // a chat.error code
         std::string message;   // written for the user
     };
+    std::optional<ChatRefusal> begin_pointing(const std::string& request_id, std::string utterance,
+                                              std::string display_prompt, ViewId source,
+                                              std::optional<HWND> voice_window = std::nullopt);
+    void begin_named_guide_step(const std::string& request_id, std::string label, HWND anchor);
+    void invalidate_pointing();
+    void start_named_guidance(std::string_view labels, HWND anchor);
+    void advance_named_guidance(HWND anchor);
+    void stop_named_guidance(std::string_view reason);
+    void run_named_guidance_step();
+    void report_voice_point_failure(std::string_view cue, std::string_view detail) const;
     std::optional<ChatRefusal> begin_chat(const std::string& request_id, const std::string& text,
                                           ViewId source, bool voice_request, std::string_view capture_id = {});
 
@@ -199,8 +213,18 @@ private:
     std::optional<ViewId> capturing_view_;
     std::jthread capture_worker_;
     std::uint64_t next_capture_id_ = 1;
+    struct NamedGuide {
+        HWND anchor = nullptr;
+        DWORD process = 0;
+        std::vector<std::string> labels;
+        std::size_t index = 0;
+        bool shown = false;
+    };
+    std::optional<NamedGuide> named_guide_;
     bool active_voice_request_ = false;
+    bool active_pointing_ = false;
     bool busy_ = false;
+    std::uint64_t pointing_generation_ = 0;
     std::uint64_t next_voice_request_ = 1;   // numbers the request ids of spoken questions
     bool first_run_ = false;
     ViewId current_source_ = ViewId::Main;   // the window whose message is being handled

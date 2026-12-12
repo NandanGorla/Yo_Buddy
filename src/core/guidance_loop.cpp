@@ -38,10 +38,6 @@ GuidanceLoop::GuidanceLoop(Deps deps) : deps_(std::move(deps)) {}
 
 GuidanceLoop::~GuidanceLoop() {
     stop();
-    if (worker_.joinable()) {
-        worker_.request_stop();
-        worker_.join();
-    }
 }
 
 bool GuidanceLoop::running() const {
@@ -54,33 +50,34 @@ void GuidanceLoop::start(std::string goal, void* hwnd) {
     goal_         = std::move(goal);
     hwnd_         = hwnd;
     step_number_  = 0;
-    stop_request_ = false;
     state_        = State::Observing;
-
-    alive_->store(true);
-
-    worker_ = std::jthread([this](std::stop_token token) {
-        (void)token;
-        work_observe_and_plan();
-    });
+    launch_observation();
 }
 
 void GuidanceLoop::next() {
     if (state_ != State::Showing) return;
     state_ = State::Observing;
-    // Kick off a new observe+plan cycle on the worker.
+    launch_observation();
+}
+
+void GuidanceLoop::launch_observation() {
+    alive_->store(false);
     if (worker_.joinable()) {
         worker_.request_stop();
         worker_.join();
     }
-    alive_->store(true);
-    worker_ = std::jthread([this](std::stop_token) {
-        work_observe_and_plan();
+    alive_ = std::make_shared<std::atomic<bool>>(true);
+    if (!deps_.run_on_ui) {
+        state_ = State::Done;
+        if (deps_.callbacks) deps_.callbacks->on_error("no_dispatcher", "Guidance could not reach the UI.");
+        return;
+    }
+    worker_ = std::jthread([this](std::stop_token stop) {
+        work_observe_and_plan(stop);
     });
 }
 
 void GuidanceLoop::stop() {
-    stop_request_ = true;
     alive_->store(false);
     if (worker_.joinable()) {
         worker_.request_stop();
@@ -99,8 +96,8 @@ void GuidanceLoop::post_error(std::string code, std::string detail) {
 }
 
 // Runs on the worker thread.
-void GuidanceLoop::work_observe_and_plan() {
-    if (stop_request_ || !alive_->load()) return;
+void GuidanceLoop::work_observe_and_plan(std::stop_token stop) {
+    if (stop.stop_requested() || !alive_->load()) return;
 
     // --- Step 1: capture and ground the target window. ----------------------
     if (!deps_.capture_and_ground) {
@@ -108,14 +105,20 @@ void GuidanceLoop::work_observe_and_plan() {
         return;
     }
 
-    grounding::GroundingResult gr = deps_.capture_and_ground(hwnd_);
+    grounding::GroundingResult gr;
+    try {
+        gr = deps_.capture_and_ground(hwnd_, stop);
+    } catch (const std::exception&) {
+        if (!stop.stop_requested()) post_error("grounding_failed", "Could not inspect the target window.");
+        return;
+    }
 
     if (!gr.ok()) {
         post_error("grounding_failed", "Could not ground elements: " + gr.error);
         return;
     }
 
-    if (stop_request_ || !alive_->load()) return;
+    if (stop.stop_requested() || !alive_->load()) return;
 
     // --- Step 2: build the prompt and send to the model. --------------------
     std::string goal_prompt = std::string(kGuidancePrompt);
@@ -129,13 +132,13 @@ void GuidanceLoop::work_observe_and_plan() {
             post_error("no_model", "No model function provided");
             return;
         }
-        model_reply = deps_.send_to_model(goal_prompt, gr.annotated_png_b64);
+        model_reply = deps_.send_to_model(goal_prompt, gr.annotated_png_b64, stop);
     } catch (const std::exception& ex) {
         post_error("model_error", ex.what());
         return;
     }
 
-    if (stop_request_ || !alive_->load()) return;
+    if (stop.stop_requested() || !alive_->load()) return;
 
     // --- Step 3: parse the model's JSON response. ---------------------------
     GuidanceStep step;
@@ -159,10 +162,10 @@ void GuidanceLoop::work_observe_and_plan() {
         return;
     }
 
-    if (stop_request_ || !alive_->load()) return;
+    if (stop.stop_requested() || !alive_->load()) return;
 
     // Check for the "DONE" sentinel.
-    if (step.instruction == "DONE") {
+    if (step.element_id == 0 && step.instruction == "DONE") {
         auto alive = alive_;
         deps_.run_on_ui([this, alive]() {
             if (!alive->load()) return;
@@ -180,6 +183,10 @@ void GuidanceLoop::work_observe_and_plan() {
                 ex = el.x; ey = el.y; ew = el.width; eh = el.height;
                 break;
             }
+        }
+        if (ew <= 0 || eh <= 0) {
+            post_error("unknown_element", "The step refers to a control that is not in the current observation.");
+            return;
         }
     }
 

@@ -1,11 +1,35 @@
 #include "app/voice_session.h"
 
+#include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include "core/log.h"
 #include <utility>
 
 #include "core/wav.h"
 
 namespace buddy {
+namespace {
+
+// Reject near-silent recordings. Each 20 ms window is measured without its DC offset;
+// a single click cannot meet the required three windows of audible signal.
+bool has_audible_signal(const std::vector<std::int16_t>& samples, int rate) {
+    const auto block = static_cast<std::size_t>(std::max(1, rate / 50));
+    int audible = 0;
+    for (std::size_t start = 0; start + block <= samples.size(); start += block) {
+        std::int64_t sum = 0, energy = 0;
+        for (std::size_t i = start; i < start + block; ++i) {
+            const std::int64_t value = samples[i];
+            sum += value;
+            energy += value * value;
+        }
+        const auto n = static_cast<std::int64_t>(block);
+        if (energy * n - sum * sum > 30 * 30 * n * n && ++audible >= 3) return true;
+    }
+    return false;
+}
+
+}  // namespace
 
 VoiceSession::VoiceSession(IAudioRecorder& recorder, ISpeechToText& transcriber, Callbacks callbacks)
     : recorder_(recorder), transcriber_(transcriber), callbacks_(std::move(callbacks)) {}
@@ -60,6 +84,14 @@ void VoiceSession::stop() {
     const auto min_samples = static_cast<std::size_t>(sample_rate) * kMinRecordingMs / 1000;
     if (samples.size() < min_samples) {
         set_state(State::Error, "That recording was too short to transcribe.");
+        return;
+    }
+
+    const bool audible = has_audible_signal(samples, sample_rate);
+    log::info("voice capture: " + std::to_string(samples.size() * 1000 / sample_rate) +
+              " ms at " + std::to_string(sample_rate) + " Hz; " + (audible ? "signal present" : "too quiet"));
+    if (!audible) {
+        set_state(State::Error, "The microphone recording was too quiet. Check your input in Windows Sound settings.");
         return;
     }
 

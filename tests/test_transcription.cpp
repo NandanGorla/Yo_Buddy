@@ -50,6 +50,16 @@ TEST_CASE("transcription trims the text and treats blank text as no speech", "[t
     CHECK(blank.error == "No speech was recognised.");
 }
 
+TEST_CASE("transcription skips non-speech placeholders", "[transcription]") {
+    FakeTransport transport;
+    LocalTranscriber transcriber = make(transport);
+    for (const auto* response : {R"({"text":" [BLANK_AUDIO] "})", R"json({"text":"(silence)"})json",
+                                 R"({"text":"[Music]"})", R"({"text":"[inaudible]"})"}) {
+        transport.chunks = {response};
+        CHECK(transcriber.transcribe(kAudio, {}).error == "No speech was recognised.");
+    }
+}
+
 TEST_CASE("transcription rejects malformed and empty responses", "[transcription]") {
     for (const std::string response : {"{}", R"({"text":12})", R"({"text":""})", "not-json", "[]"}) {
         FakeTransport transport;

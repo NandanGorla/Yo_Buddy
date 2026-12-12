@@ -194,7 +194,7 @@ void OverlayWindow::paint(HDC dc, const RECT& area) {
             command);
     }
     const bool caption_visible = !caption_.empty() && now < caption_collapse_until_;
-    if (indicator_enabled_ || caption_visible) {
+    if (indicator_enabled_ || point_window_ || caption_visible) {
         const auto center = D2D1::Point2F(static_cast<float>(indicator_.x), static_cast<float>(indicator_.y));
         const bool showing_caption = !caption_.empty() && now < caption_until_;
         float radius = 9.0f;
@@ -234,6 +234,14 @@ void OverlayWindow::paint(HDC dc, const RECT& area) {
         }
     }
     const HRESULT hr = target->EndDraw();
+#ifndef NDEBUG
+    if (SUCCEEDED(hr) && point_window_ && !point_paint_reported_ &&
+        indicator_.x == indicator_target_.x && indicator_.y == indicator_target_.y &&
+        PtInRect(&area, indicator_)) {
+        point_paint_reported_ = true;
+        log::info("pointing: companion painted at the target");
+    }
+#endif
     if (FAILED(hr)) {
         if (!paint_error_logged_) log::warn("overlay: drawing failed with HRESULT " + std::to_string(hr));
         if (!paint_error_logged_) InvalidateRect(hwnd_, nullptr, FALSE);
@@ -260,6 +268,7 @@ void OverlayWindow::set_commands(std::vector<overlay::Command> commands) {
 }
 
 void OverlayWindow::clear() {
+    point_window_ = nullptr;
     commands_.clear();
     manual_indicator_ = false;
     listening_ = false;
@@ -274,6 +283,51 @@ void OverlayWindow::clear() {
         update_animation_timer();
     }
     log::info("overlay: cleared");
+}
+
+bool OverlayWindow::point_at(HWND window, const RECT& observed_window, POINT target,
+                             std::wstring caption, DWORD hold_ms, HWND taskbar_reference_foreground) {
+    const HWND expected_foreground = taskbar_reference_foreground ? taskbar_reference_foreground : window;
+    RECT actual{};
+    if (!hwnd_ || !window || !IsWindowVisible(window) || GetForegroundWindow() != expected_foreground || IsIconic(window)) {
+        log::info(std::string("pointing declined: overlay=") + (hwnd_ ? "yes" : "no") +
+                  ", target=" + (window ? "yes" : "no") +
+                  ", foreground=" + (GetForegroundWindow() == expected_foreground ? "yes" : "no") +
+                  ", visible=" + (IsWindowVisible(window) ? "yes" : "no") +
+                  ", minimized=" + (IsIconic(window) ? "yes" : "no"));
+        return false;
+    }
+    if (!GetWindowRect(window, &actual) || !EqualRect(&actual, &observed_window) || !PtInRect(&actual, target)) {
+        log::info("pointing declined: the target window or position changed");
+        return false;
+    }
+    MONITORINFO monitor{sizeof(monitor)};
+    if (!GetMonitorInfoW(MonitorFromPoint(target, MONITOR_DEFAULTTONULL), &monitor) ||
+        (!taskbar_reference_foreground && !PtInRect(&monitor.rcWork, target)) ||
+        (taskbar_reference_foreground && GetAncestor(WindowFromPoint(target), GA_ROOT) != window)) {
+        log::info("pointing declined: the target is outside an available work area");
+        return false;
+    }
+    if (!indicator_positioned_) update_indicator();
+    point_window_ = window;
+    point_foreground_ = expected_foreground;
+    point_window_bounds_ = actual;
+    point_target_ = target;
+#ifndef NDEBUG
+    point_paint_reported_ = false;
+#endif
+    point_until_ = GetTickCount64() + hold_ms;
+    set_caption(std::move(caption));
+    update_indicator();
+    update_animation_timer();
+    return true;
+}
+
+void OverlayWindow::return_to_cursor() {
+    if (!point_window_) return;
+    point_window_ = nullptr;
+    set_caption(L"");
+    if (indicator_enabled_) update_indicator();
 }
 
 void OverlayWindow::set_indicator(bool enabled) {
@@ -332,7 +386,7 @@ void OverlayWindow::update_animation_timer() {
     if (!hwnd_) return;
     const ULONGLONG now = GetTickCount64();
     const bool caption_animating = !caption_.empty() && now < caption_collapse_until_;
-    const bool needed = indicator_enabled_ || caption_animating || has_pulsing_commands();
+    const bool needed = indicator_enabled_ || point_window_ || caption_animating || has_pulsing_commands();
     if (needed && !animation_timer_running_) {
         animation_timer_running_ = SetTimer(hwnd_, kAnimationTimer, kAnimationIntervalMs, nullptr) != 0;
         if (!animation_timer_running_) log::warn("overlay: could not start the animation timer");
@@ -382,26 +436,48 @@ void OverlayWindow::update_indicator() {
         log::warn("overlay: GetCursorPos failed");
         return;
     }
-    HMONITOR monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
+    if (point_window_) {
+        RECT actual{};
+        if (GetTickCount64() >= point_until_ || GetForegroundWindow() != point_foreground_ ||
+            !IsWindowVisible(point_window_) || IsIconic(point_window_) ||
+            (point_foreground_ != point_window_ && GetAncestor(WindowFromPoint(point_target_), GA_ROOT) != point_window_) || !GetWindowRect(point_window_, &actual) ||
+            !EqualRect(&actual, &point_window_bounds_)) {
+#ifndef NDEBUG
+            log::info(GetTickCount64() >= point_until_ ? "pointing: hold finished" : "pointing: target lost");
+#endif
+            point_window_ = nullptr;
+            set_caption(L"");
+            if (!indicator_enabled_ && commands_.empty()) return;
+        }
+    }
+    const POINT anchor = point_window_ ? point_target_ : cursor;
+    HMONITOR monitor = MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST);
     MONITORINFO info{sizeof(info)};
     if (!GetMonitorInfoW(monitor, &info)) return;
-    const RECT& work = info.rcWork;
+    const bool taskbar_target = point_window_ && point_foreground_ != point_window_;
+    const RECT& area = taskbar_target ? info.rcMonitor : info.rcWork;
     RECT previous{};
     GetWindowRect(hwnd_, &previous);
-    const bool moved = !EqualRect(&previous, &work);
+    const bool moved = !EqualRect(&previous, &area);
     const auto offset = [](LONG pos, LONG span) {
         const LONG delta = pos + kIndicatorOffsetPixels + 18 < span ? kIndicatorOffsetPixels : -kIndicatorOffsetPixels;
         return std::clamp(pos + delta, 18L, std::max(18L, span - 18));
     };
-    indicator_target_.x = offset(cursor.x - work.left, work.right - work.left);
-    indicator_target_.y = offset(cursor.y - work.top, work.bottom - work.top);
+    indicator_target_.x = point_window_
+        ? (taskbar_target ? anchor.x - area.left :
+            std::clamp(anchor.x - area.left, 18L, std::max(18L, area.right - area.left - 18)))
+        : offset(cursor.x - area.left, area.right - area.left);
+    indicator_target_.y = point_window_
+        ? (taskbar_target ? anchor.y - area.top :
+            std::clamp(anchor.y - area.top, 18L, std::max(18L, area.bottom - area.top - 18)))
+        : offset(cursor.y - area.top, area.bottom - area.top);
     if (moved || !indicator_positioned_ || !IsWindowVisible(hwnd_)) {
         indicator_ = indicator_target_;
         indicator_positioned_ = true;
     }
     const HWND foreground = GetForegroundWindow();
     if (moved || !IsWindowVisible(hwnd_) || foreground != foreground_) {
-        SetWindowPos(hwnd_, HWND_TOPMOST, work.left, work.top, work.right - work.left, work.bottom - work.top,
+        SetWindowPos(hwnd_, HWND_TOPMOST, area.left, area.top, area.right - area.left, area.bottom - area.top,
                      SWP_NOACTIVATE | SWP_SHOWWINDOW);
         foreground_ = foreground;
     }
@@ -456,7 +532,7 @@ LRESULT OverlayWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
             if (wparam == kAnimationTimer) {
                 const ULONGLONG now = GetTickCount64();
                 const bool caption_animating = !caption_.empty() && now < caption_collapse_until_;
-                if (indicator_enabled_ || caption_animating) {
+                if (indicator_enabled_ || point_window_ || caption_animating) {
                     invalidate_indicator();
                     update_indicator();
                     smooth_indicator();
@@ -465,7 +541,7 @@ LRESULT OverlayWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
                 if (!caption_animating && !caption_.empty()) {
                     invalidate_indicator();
                     caption_.clear();
-                    if (commands_.empty() && !indicator_enabled_) ShowWindow(hwnd_, SW_HIDE);
+                    if (commands_.empty() && !indicator_enabled_ && !point_window_) ShowWindow(hwnd_, SW_HIDE);
                 }
                 for (const auto& command : commands_) {
                     if (const auto* pulse = std::get_if<overlay::Pulse>(&command)) {

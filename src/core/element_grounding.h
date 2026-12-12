@@ -1,5 +1,6 @@
 #pragma once
 
+#include <span>
 #include <string>
 #include <vector>
 
@@ -36,6 +37,18 @@ struct GroundingResult {
 
     bool ok() const { return error.empty(); }
 };
+
+struct PixelRect {
+    int x = 0, y = 0, width = 0, height = 0;
+    bool operator==(const PixelRect&) const = default;
+};
+
+// Pixels in a cropped/scaled frame map to this screen-space rectangle.
+// Produce IDs for one observation only. UIA boxes are already screen-relative;
+// OCR and vision boxes are frame-relative. Reject out-of-crop and malformed boxes.
+std::vector<GroundedElement> merge_observation(PixelRect crop_on_screen, int image_width, int image_height,
+    std::span<const GroundedElement> uia, std::span<const GroundedElement> ocr,
+    std::span<const GroundedElement> vision = {});
 
 // Abstract grounder interface. Each grounding layer implements this.
 // Implementations live in src/platform/ because they call Windows APIs.

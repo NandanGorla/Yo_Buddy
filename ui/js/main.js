@@ -285,6 +285,9 @@ bridge.on('app.state', (payload) => {
   };
   fill(el.voiceBaseUrl, payload.voice.base_url);
   fill(el.voiceModel, payload.voice.model);
+  $('voice-mode-hint').textContent = payload.voice.mode === 'managed'
+    ? 'Buddy is managing local Whisper. Saving an external server switches out of managed mode.'
+    : 'For automatic local speech recognition, choose Set up local Whisper from the Buddy tray menu.';
   if (!previousSpeech || previousSpeech.provider !== payload.speech.provider)
     el.speechProvider.value = payload.speech.provider;
   if (!previousSpeech || previousSpeech.eleven_voice !== payload.speech.eleven_voice)
@@ -419,6 +422,14 @@ bridge.on('chat.error', (payload) => {
 bridge.on('chat.cleared', () => {
   chat.clear();
 });
+
+bridge.on('guidance.step', ({ step_number, instruction }) => {
+  showBanner('Step ' + step_number + ': ' + instruction);
+});
+bridge.on('guidance.done', ({ reason }) => {
+  showBanner(reason === 'steps_finished' ? 'Guide finished.' : 'Guide stopped.');
+});
+bridge.on('guidance.error', ({ detail }) => showBanner(detail));
 
 bridge.on('host.error', (payload) => {
   showBanner(payload.message || payload.code);

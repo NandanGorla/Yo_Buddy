@@ -36,7 +36,7 @@ public:
     MainWindow& operator=(const MainWindow&) = delete;
 
     void show(bool open_settings);   // creates the window if needed and brings it to the front
-    void hide();
+    void hide(bool restore_focus = false);
     void destroy();
 
     bool visible() const;

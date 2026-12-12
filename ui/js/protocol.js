@@ -166,7 +166,8 @@ const isOverlayState = (o) =>
   isColor(o.dot) &&
   isColor(o.caption);
 const isVoiceConfig = (v) =>
-  hasExactly(v, ['base_url', 'model']) && isString(v.base_url, MAX_BASE_URL) && isString(v.model, 128);
+  hasExactly(v, ['base_url', 'model', 'mode']) && isString(v.base_url, MAX_BASE_URL) &&
+  isString(v.model, 128) && ['', 'managed', 'external', 'off'].includes(v.mode);
 const isKokoroId = (id) => typeof id === 'string' && /^[ab][fm]_[a-z]{2,16}$/.test(id);
 const isSpeechConfig = (v) =>
   hasExactly(v, ['voice', 'rate', 'voices', 'downloading', 'provider', 'eleven_voice', 'has_eleven_key']) &&
@@ -236,6 +237,12 @@ const INCOMING = {
     p.providers.length <= 32 &&
     p.providers.every(isProvider) &&
     isBool(p.busy),
+  'guidance.step': (p) =>
+    hasExactly(p, ['step_number','element_id','instruction','highlight','expect','why','element_x','element_y','element_w','element_h']) &&
+    ['step_number','element_id','element_x','element_y','element_w','element_h'].every(k => Number.isInteger(p[k])) &&
+    ['instruction','highlight','expect','why'].every(k => isString(p[k], 1000)),
+  'guidance.done': (p) => hasExactly(p, ['reason']) && isString(p.reason, 80),
+  'guidance.error': (p) => hasExactly(p, ['code','detail']) && isString(p.code, 80) && isString(p.detail, 1000),
   'lesson.state': (p) => hasExactly(p, ['step','count','playing','caption','focus','rotatable']) && isBool(p.rotatable) &&
     Number.isInteger(p.count) && p.count >= 0 && p.count <= 16 &&
     Number.isInteger(p.step) && p.step >= (p.count ? 1 : 0) && p.step <= p.count &&

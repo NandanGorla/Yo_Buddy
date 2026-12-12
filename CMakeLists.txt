@@ -28,6 +28,9 @@ add_library(buddy_core STATIC
   src/core/drawing_lesson.cpp
   src/core/canvas_shape.cpp
   src/core/placement.cpp
+  src/core/pointing_hint.cpp
+  src/core/pointing_select.cpp
+  src/core/activity_feed.cpp
   src/core/capture_policy.cpp
   src/core/protocol.cpp
   src/core/settings.cpp
@@ -94,9 +97,10 @@ add_executable(buddy WIN32
   src/app/panel_window.cpp
   src/app/win_util.cpp
   src/app/app.manifest
+  src/platform/managed_whisper.cpp
 )
 target_compile_definitions(buddy PRIVATE BUDDY_VERSION="${PROJECT_VERSION}")
-target_link_libraries(buddy PRIVATE buddy_app_logic buddy_platform buddy_webhost d2d1 dwrite d3d11 dxgi windowsapp dwmapi shcore shell32)
+target_link_libraries(buddy PRIVATE buddy_app_logic buddy_platform buddy_webhost d2d1 dwrite d3d11 dxgi windowsapp dwmapi shcore shell32 ws2_32 iphlpapi)
 
 # The web UI and the themes ship as folders next to the exe (virtual host mapping serves a folder).
 add_custom_command(TARGET buddy POST_BUILD
@@ -104,12 +108,13 @@ add_custom_command(TARGET buddy POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/ui" "$<TARGET_FILE_DIR:buddy>/ui"
   COMMAND ${CMAKE_COMMAND} -E remove_directory "$<TARGET_FILE_DIR:buddy>/themes"
   COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/themes" "$<TARGET_FILE_DIR:buddy>/themes"
-  COMMENT "Copying ui/ and themes/ next to buddy.exe"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/scripts/setup_whisper.ps1" "$<TARGET_FILE_DIR:buddy>/setup_whisper.ps1"
+  COMMENT "Copying Buddy UI, themes, and optional voice installer"
   VERBATIM
 )
 # Re-run the copy when only web assets changed.
 file(GLOB_RECURSE BUDDY_ASSET_FILES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/ui/*" "${CMAKE_SOURCE_DIR}/themes/*")
-set_property(TARGET buddy APPEND PROPERTY LINK_DEPENDS ${BUDDY_ASSET_FILES})
+set_property(TARGET buddy APPEND PROPERTY LINK_DEPENDS ${BUDDY_ASSET_FILES} "${CMAKE_SOURCE_DIR}/scripts/setup_whisper.ps1")
 
 include(cmake/Kokoro.cmake)
 
@@ -125,6 +130,7 @@ if(BUDDY_BUILD_TESTS)
     src/app/win_util.cpp
     tests/test_overlay_window.cpp
     tests/fake_transport.h
+    src/platform/managed_whisper.cpp
     tests/test_app_controller.cpp
     tests/test_caption.cpp
     tests/test_capture_policy.cpp
@@ -141,6 +147,9 @@ if(BUDDY_BUILD_TESTS)
     tests/test_drawing_lesson.cpp
     tests/test_canvas_shape.cpp
     tests/test_placement.cpp
+    tests/test_pointing_hint.cpp
+    tests/test_pointing_select.cpp
+    tests/test_activity_feed.cpp
     tests/test_protocol.cpp
     tests/test_settings.cpp
     tests/test_sse_parser.cpp

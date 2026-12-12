@@ -50,7 +50,10 @@ public:
     int sample_rate() const override { return rate; }
 
     // One second of audio: comfortably longer than the minimum.
-    void record_one_second() { recorded.assign(static_cast<std::size_t>(rate), std::int16_t{100}); }
+    void record_one_second() {
+        recorded.resize(static_cast<std::size_t>(rate));
+        for (std::size_t i = 0; i < recorded.size(); ++i) recorded[i] = i % 2 ? 100 : -100;
+    }
 
 private:
     std::atomic<bool> recording_{false};
@@ -196,6 +199,18 @@ TEST_CASE("voice: empty and very short recordings are not sent", "[voice]") {
         CHECK_FALSE(rig.last_error().empty());
         CHECK(rig.transcriber.calls == 0);
     }
+}
+
+TEST_CASE("voice: quiet audio never turns into a chat prompt", "[voice]") {
+    Rig rig;
+    rig.recorder.recorded.assign(16'000, std::int16_t{40});
+    rig.recorder.recorded[7'000] = 29'000; // a single click
+    REQUIRE(rig.session.start());
+    rig.session.stop();
+    CHECK(rig.session.state() == State::Error);
+    CHECK(rig.last_error().find("too quiet") != std::string::npos);
+    CHECK(rig.transcriber.calls == 0);
+    CHECK(rig.heard().empty());
 }
 
 TEST_CASE("voice: the shortcut during a transcription neither waits nor starts a recording", "[voice]") {
