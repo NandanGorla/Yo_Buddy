@@ -1,0 +1,93 @@
+{
+  "checks": {
+    "sets": {
+      "relationship": "partial_overlap",
+      "marker": {
+        "text": "X",
+        "inside": "both"
+      }
+    },
+    "unequal-overlap": {
+      "relationship": "partial_overlap",
+      "marker": {
+        "text": "X",
+        "inside": "both"
+      }
+    },
+    "marker-one-circle": {
+      "relationship": "partial_overlap",
+      "marker": {
+        "text": "X",
+        "inside": "both"
+      }
+    },
+    "containment": {
+      "relationship": "partial_overlap",
+      "marker": {
+        "text": "X",
+        "inside": "both"
+      }
+    },
+    "touching-requested": {
+      "relationship": "external_touch",
+      "tolerance": 0.5
+    }
+  },
+  "cases": [
+    {
+      "id": "unequal-overlap",
+      "prompt": "Draw two partially overlapping circles with unequal radii and put X inside both.",
+      "expected": "The circles overlap without either containing the other, and X is inside each circle.",
+      "steps": [
+        {
+          "draw": [
+            ["circle", 160, 170, 60],
+            ["circle", 232, 170, 42],
+            ["text", 198, 170, "X"]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "marker-one-circle",
+      "prompt": "Draw two partially overlapping circles and put X inside their shared intersection.",
+      "expected": "The X must lie inside both circles; this fixture's drawing command places it in only one.",
+      "steps": [
+        {
+          "draw": [
+            ["circle", 110, 310, 70],
+            ["circle", 220, 310, 60],
+            ["text", 150, 310, "X"]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "containment",
+      "prompt": "Draw two partially overlapping circles, with X inside both.",
+      "expected": "The circles must partly intersect without full containment; this fixture contains one circle in the other.",
+      "steps": [
+        {
+          "draw": [
+            ["circle", 340, 100, 72],
+            ["circle", 360, 105, 24],
+            ["text", 363, 104, "X"]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "touching-requested",
+      "prompt": "Draw two circles that touch at exactly one point, without overlapping.",
+      "expected": "The distance between centers equals the sum of the radii.",
+      "steps": [
+        {
+          "draw": [
+            ["circle", 450, 300, 34],
+            ["circle", 518, 300, 34]
+          ]
+        }
+      ]
+    }
+  ]
+}
