@@ -3,6 +3,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -105,6 +106,7 @@ public:
     void set_managed_whisper(bool enabled);
     void report_playback(std::string status);
     void pause_lesson();
+    void cancel_voice();
     // Explicit pointing commands use the foreground captured by push-to-talk, never chat focus.
     // Other speech goes to normal chat.
     void submit_voice_text(std::string_view spoken, HWND voice_window = nullptr);
@@ -120,13 +122,16 @@ private:
 
     void send(const std::string& json) const;
     void send_to_view(ViewId view, const std::string& json) const;
-    void send_state() const;
+    void send_state();
+    void start_request(const std::string& request_id, bool spoken, bool pointing);
+    void resume_after_request();
 
     void on_message(const protocol::AppReady&);
     void on_message(const protocol::ChatSend&);
     void on_message(const protocol::ChatCancel&);
     void on_message(const protocol::ChatClear&);
     void on_message(const protocol::LessonControl&);
+    void on_message(const protocol::LessonAxisSelect&);
     void on_message(const protocol::VoiceCancel&);
     void on_message(const protocol::SetTheme&);
     void on_message(const protocol::SetOverlayPalette&);
@@ -162,9 +167,13 @@ private:
         std::string code;      // a chat.error code
         std::string message;   // written for the user
     };
+    std::optional<ChatRefusal> begin_intent_routing(const std::string& request_id, std::string utterance,
+                                                    std::string display_prompt, ViewId source,
+                                                    std::optional<HWND> voice_window = std::nullopt);
     std::optional<ChatRefusal> begin_pointing(const std::string& request_id, std::string utterance,
                                               std::string display_prompt, ViewId source,
-                                              std::optional<HWND> voice_window = std::nullopt);
+                                              std::optional<HWND> voice_window = std::nullopt,
+                                              bool already_started = false);
     void begin_named_guide_step(const std::string& request_id, std::string label, HWND anchor);
     void invalidate_pointing();
     void start_named_guidance(std::string_view labels, HWND anchor);
@@ -173,7 +182,8 @@ private:
     void run_named_guidance_step();
     void report_voice_point_failure(std::string_view cue, std::string_view detail) const;
     std::optional<ChatRefusal> begin_chat(const std::string& request_id, const std::string& text,
-                                          ViewId source, bool voice_request, std::string_view capture_id = {});
+                                          ViewId source, bool voice_request, std::string_view capture_id = {},
+                                          bool already_started = false);
 
     void clear_capture(ViewId view);
     std::optional<std::string> editable_key_name(std::string_view provider_id, std::string_view displayed_url);
@@ -189,6 +199,9 @@ private:
 
     std::vector<ChatMessage> conversation_;   // user and assistant turns, oldest first
     lesson::Walkthrough lesson_steps_;
+    bool prepared_lesson_ = false;
+    std::string selected_lesson_axis_;
+    bool keep_cube_for_reply_ = false;
     lesson::Steps pending_lesson_;
     bool allow_model_example_ = false;
     std::size_t lesson_index_ = 0;
@@ -224,6 +237,12 @@ private:
     bool active_voice_request_ = false;
     bool active_pointing_ = false;
     bool busy_ = false;
+    bool published_busy_ = false;
+    struct VoiceQuestion {
+        std::string text;
+        HWND window;
+    };
+    std::deque<VoiceQuestion> waiting_questions_;
     std::uint64_t pointing_generation_ = 0;
     std::uint64_t next_voice_request_ = 1;   // numbers the request ids of spoken questions
     bool first_run_ = false;

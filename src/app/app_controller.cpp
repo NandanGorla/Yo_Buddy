@@ -3,10 +3,12 @@
 #include "platform/paths.h"
 
 #include <algorithm>
+#include <chrono>
 #include <mutex>
 #include <utility>
 
 #include <windows.h>
+#include <wil/resource.h>
 
 #include "app/tutor_prompt.h"
 #include "core/caption.h"
@@ -362,7 +364,8 @@ void AppController::send_to_view(ViewId view, const std::string& json_text) cons
     else send(json_text);
 }
 
-void AppController::send_state() const {
+void AppController::send_state() {
+    published_busy_ = busy_;
     json themes = json::array();
     for (const theme::Theme& t : themes_.themes) themes.push_back(theme::to_json(t));
 
@@ -447,6 +450,12 @@ void AppController::report_playback(std::string status) {
 }
 
 void AppController::on_message(const protocol::VoiceCancel&) {
+    cancel_voice();
+}
+
+void AppController::cancel_voice() {
+    waiting_questions_.clear();
+    if (busy_ && active_voice_request_) worker_.request_stop();
     pause_lesson();
     if (deps_.cancel_voice) deps_.cancel_voice();
 }
@@ -723,9 +732,7 @@ void AppController::begin_named_guide_step(const std::string& request_id, std::s
     if (deps_.stop_pointing) deps_.stop_pointing();
     if (worker_.joinable()) worker_.join();
     if (deps_.show_caption) deps_.show_caption("Looking");
-    busy_ = true;
-    active_pointing_ = true;
-    active_request_ = request_id;
+    start_request(request_id, true, true);
     const auto generation = pointing_generation_;
     worker_ = std::jthread([this, alive = alive_, post = deps_.run_on_ui, request_id, foreground, generation,
         label = std::move(label)](std::stop_token stop) {
@@ -750,6 +757,7 @@ void AppController::begin_named_guide_step(const std::string& request_id, std::s
             busy_ = false;
             active_pointing_ = false;
             active_request_.clear();
+            auto resume = wil::scope_exit([this] { resume_after_request(); });
             if (stop.stop_requested() || generation != pointing_generation_) {
                 if (deps_.show_caption) deps_.show_caption({});
                 return;
@@ -774,23 +782,48 @@ void AppController::begin_named_guide_step(const std::string& request_id, std::s
                 send(protocol::guidance_step(static_cast<int>(guide.index + 1), 1, instruction,
                     "circle", "", "", hit->icon.left, hit->icon.top,
                     hit->icon.right - hit->icon.left, hit->icon.bottom - hit->icon.top));
-                if (!settings_.muted && deps_.speak) deps_.speak(instruction);
+                if (waiting_questions_.empty() && !settings_.muted && deps_.speak) deps_.speak(instruction);
             }
             if (pointed) {
                 log::info("pointing: verified active control label");
             } else {
                 log::info(!focused ? "pointing: foreground changed" : ambiguous ? "pointing: ambiguous target" : "pointing: no verified target");
                 report_voice_point_failure(!focused ? "Window changed" : ambiguous ? "Several matches" : "Can't find it", outcome);
-                if (!settings_.muted && deps_.speak) deps_.speak(outcome);
+                if (waiting_questions_.empty() && !settings_.muted && deps_.speak) deps_.speak(outcome);
             }
         });
     });
 }
 
+void AppController::start_request(const std::string& request_id, bool spoken, bool pointing) {
+    // Keep the axis locked across the handoff from intent to chat or pointing.
+    if (lesson_playing_) pause_lesson();
+    else if (deps_.stop_speech) deps_.stop_speech();
+    busy_ = true;
+    active_request_ = request_id;
+    active_voice_request_ = spoken;
+    active_pointing_ = pointing;
+    if (prepared_lesson_) send(lesson_state());
+}
+
+void AppController::resume_after_request() {
+    // A pending model decision may already have started its next stage.
+    if (busy_) return;
+    while (!waiting_questions_.empty()) {
+        auto question = std::move(waiting_questions_.front());
+        waiting_questions_.pop_front();
+        submit_voice_text(question.text, question.window);
+        if (busy_) return;
+    }
+    if (prepared_lesson_) send(lesson_state());
+    // A settings refresh during a voice-only request may have published busy
+    // without any matching chat.done event to reset the composer.
+    if (published_busy_) send_state();
+}
+
 void AppController::submit_voice_text(std::string_view spoken, HWND voice_window) {
     const std::string text = text::truncate_utf8(text::trim_ascii(spoken), protocol::kMaxChatTextBytes);
     if (text.empty()) return;
-    const std::string request_id = "voice_" + std::to_string(next_voice_request_++);
     auto guide_command = text::to_lower_ascii(text);
     while (!guide_command.empty() && (guide_command.ends_with(".") || guide_command.ends_with("?") ||
                                       guide_command.ends_with("!"))) guide_command.pop_back();
@@ -808,6 +841,12 @@ void AppController::submit_voice_text(std::string_view spoken, HWND voice_window
         if (deps_.show_caption) deps_.show_caption("Guide stopped");
         return;
     }
+    if (busy_) {
+        waiting_questions_.push_back({text, voice_window});
+        if (deps_.show_caption) deps_.show_caption("Question queued");
+        return;
+    }
+    const std::string request_id = "voice_" + std::to_string(next_voice_request_++);
     if (const auto route = pointing::classify_utterance(text); route.is_pointing) {
         if (!route.has_target) {
             report_voice_point_failure("Say what to point at", "Name a visible control, for example 'Where is Obsidian?'.");
@@ -820,6 +859,12 @@ void AppController::submit_voice_text(std::string_view spoken, HWND voice_window
                 : refusal->code == "not_configured" ? "Choose a model first"
                 : "Pointing unavailable";
             report_voice_point_failure(cue, refusal->message);
+        }
+        return;
+    }
+    if (pointing::needs_intent_decision(text)) {
+        if (const auto refusal = begin_intent_routing(request_id, text, text, ViewId::Main, voice_window)) {
+            report_voice_point_failure("Couldn't route request", refusal->message);
         }
         return;
     }
@@ -961,6 +1006,10 @@ void AppController::on_message(const protocol::SetProvider& m) {
     }
     if (settings_.provider != provider->id || provider->base_url != parsed.url->to_string() ||
         provider->model != m.model) {
+        if (!waiting_questions_.empty()) {
+            waiting_questions_.clear();
+            send(protocol::voice_state("error", "Provider changed. Please repeat any queued questions."));
+        }
         clear_capture(ViewId::Main);
         clear_capture(ViewId::Panel);
         invalidate_pointing();
@@ -1124,9 +1173,12 @@ std::string AppController::lesson_state() const {
         }
     }
     return protocol::make_message("lesson.state", {{"step", active ? lesson_index_ + 1 : 0},
-        {"count", lesson_steps_.size()}, {"playing", lesson_playing_},
+        {"count", lesson_steps_.size()}, {"playing", lesson_playing_}, {"prepared", prepared_lesson_},
         {"caption", active ? lesson_steps_[lesson_index_].caption : ""}, {"focus", focus},
-        {"rotatable", active && lesson_steps_[lesson_index_].rotatable}});
+        {"rotatable", active && lesson_steps_[lesson_index_].rotatable},
+        {"axis_selectable", active && prepared_lesson_ && lesson_steps_[lesson_index_].rotatable},
+        {"selected_axis", selected_lesson_axis_},
+        {"axis_locked", busy_ && active && prepared_lesson_ && lesson_steps_[lesson_index_].rotatable}});
 }
 
 void AppController::pause_lesson() {
@@ -1140,9 +1192,11 @@ void AppController::pause_lesson() {
 void AppController::dismiss_lesson() {
     pending_lesson_.clear();
     allow_model_example_ = false;
+    selected_lesson_axis_.clear();
     if (lesson_steps_.empty()) return;
     pause_lesson();
     lesson_steps_.clear();
+    prepared_lesson_ = false;
     if (deps_.draw_lesson) deps_.draw_lesson({}, {});
     if (deps_.show_caption) deps_.show_caption({});
     send(lesson_state());
@@ -1151,11 +1205,11 @@ void AppController::dismiss_lesson() {
 void AppController::show_lesson_step() {
     pause_lesson();
     const auto& step = lesson_steps_[lesson_index_];
+    lesson_playing_ = waiting_questions_.empty() && !settings_.muted && static_cast<bool>(deps_.narrate_lesson);
+    send(lesson_state());
     if (deps_.draw_lesson) deps_.draw_lesson(step.drawing, step.frames);
     if (deps_.show_caption) deps_.show_caption("Step " + std::to_string(lesson_index_ + 1) +
                                                " of " + std::to_string(lesson_steps_.size()));
-    lesson_playing_ = !settings_.muted && static_cast<bool>(deps_.narrate_lesson);
-    send(lesson_state());
     if (!lesson_playing_) return;
     const auto next = lesson_index_ + 1;
     deps_.narrate_lesson(step.caption, next < lesson_steps_.size() ? lesson_steps_[next].caption : "",
@@ -1172,8 +1226,48 @@ void AppController::show_lesson_step() {
     });
 }
 
+void AppController::on_message(const protocol::LessonAxisSelect& m) {
+    if (current_source_ != ViewId::Panel) {
+        send_to_view(current_source_, protocol::host_error("lesson_axis_source", "Choose an axis from the drawing canvas."));
+        return;
+    }
+    if (busy_) {
+        // Reconcile a selection sent just before the panel received the lock.
+        send_to_view(ViewId::Panel, lesson_state());
+        return;
+    }
+    if (!m.axis.empty() &&
+        (lesson_steps_.empty() || !prepared_lesson_ || !lesson_steps_[lesson_index_].rotatable)) {
+        send_to_view(current_source_, protocol::host_error("lesson_axis_unavailable", "Open the 3D cube example to select an axis."));
+        return;
+    }
+    if (selected_lesson_axis_ == m.axis) return;
+    selected_lesson_axis_ = m.axis;
+    send(lesson_state());
+}
+
 void AppController::on_message(const protocol::LessonControl& m) {
     if (m.action == "dismiss") { dismiss_lesson(); return; }
+    if (m.action == "example_vector_projection" || m.action == "example_local_world_cube") {
+        if (busy_) {
+            send_to_view(current_source_, protocol::host_error("lesson_example_busy", "Wait for the current reply, then choose an example."));
+            return;
+        }
+        auto example = lesson::prepared_example(m.action == "example_vector_projection"
+            ? lesson::PreparedExample::VectorProjection : lesson::PreparedExample::LocalWorldCube);
+        if (example.empty()) {
+            send_to_view(current_source_, protocol::host_error("lesson_example_invalid", "The prepared drawing failed validation."));
+            return;
+        }
+        pending_lesson_.clear();
+        allow_model_example_ = false;
+        selected_lesson_axis_.clear();
+        lesson_steps_ = std::move(example);
+        prepared_lesson_ = true;
+        lesson_index_ = 0;
+        show_lesson_step();
+        return;
+    }
     if (lesson_steps_.empty() || busy_) return;
     if (m.action == "rotate_left" || m.action == "rotate_right") {
         auto& step = lesson_steps_[lesson_index_];
@@ -1239,6 +1333,11 @@ void AppController::on_message(const protocol::ChatSend& m) {
             send_to_view(ViewId::Main, protocol::chat_error(m.request_id, refusal->code, refusal->message));
         return;
     }
+    if (m.capture_id.empty() && pointing::needs_intent_decision(m.text)) {
+        if (const auto refusal = begin_intent_routing(m.request_id, m.text, m.text, current_source_))
+            send_to_view(ViewId::Main, protocol::chat_error(m.request_id, refusal->code, refusal->message));
+        return;
+    }
     if (deps_.stop_pointing) deps_.stop_pointing();
     if (const auto refusal = begin_chat(m.request_id, m.text, current_source_, false, m.capture_id)) {
         send_to_view(ViewId::Main, protocol::chat_error(m.request_id, refusal->code, refusal->message));
@@ -1247,7 +1346,7 @@ void AppController::on_message(const protocol::ChatSend& m) {
 
 std::optional<AppController::ChatRefusal> AppController::begin_pointing(
     const std::string& request_id, std::string utterance, std::string display_prompt,
-    ViewId source, std::optional<HWND> voice_window) {
+    ViewId source, std::optional<HWND> voice_window, bool already_started) {
     const bool spoken = voice_window.has_value();
     if (busy_) return ChatRefusal{"busy", "A reply is already in progress."};
     if (utterance.empty() || utterance.size() > 300)
@@ -1288,16 +1387,15 @@ std::optional<AppController::ChatRefusal> AppController::begin_pointing(
     if (deps_.stop_pointing) deps_.stop_pointing();
     if (worker_.joinable()) worker_.join();
     auto exclusions = settings_.capture_exclusions;
-    busy_ = true;
-    active_pointing_ = true;
-    active_request_ = request_id;
+    start_request(request_id, spoken, true);
     active_model_ = provider.model;
     reply_so_far_.clear();
-    active_voice_request_ = false;
     const auto generation = pointing_generation_;
-    if (!spoken) {
+    if (!spoken && !already_started) {
         send_to_view(ViewId::Main, protocol::chat_started(request_id, provider.id, provider.model, display_prompt));
         if (current != window && deps_.leave_for_pointing) deps_.leave_for_pointing(source, window);
+    } else if (!spoken && current != window && deps_.leave_for_pointing) {
+        deps_.leave_for_pointing(source, window);
     }
     if (deps_.show_caption) deps_.show_caption("Looking");
 
@@ -1447,6 +1545,7 @@ std::optional<AppController::ChatRefusal> AppController::begin_pointing(
             busy_ = false;
             active_pointing_ = false;
             active_request_.clear();
+            auto resume = wil::scope_exit([this] { resume_after_request(); });
             if (stop.stop_requested() || generation != pointing_generation_) {
                 if (deps_.show_caption) deps_.show_caption({});
                 if (!spoken) send_to_view(ViewId::Main, protocol::chat_done(request_id, "cancelled", {}, {}));
@@ -1489,10 +1588,10 @@ std::optional<AppController::ChatRefusal> AppController::begin_pointing(
             }
             if (spoken) {
                 if (pointed) {
-                    if (!decision_cue.empty() && !settings_.muted && deps_.speak) deps_.speak(decision_cue);
+                    if (waiting_questions_.empty() && !decision_cue.empty() && !settings_.muted && deps_.speak) deps_.speak(decision_cue);
                 } else {
                     report_voice_point_failure(caption_cue, message);
-                    if (!settings_.muted && deps_.speak && !message.empty()) deps_.speak(message);
+                    if (waiting_questions_.empty() && !settings_.muted && deps_.speak && !message.empty()) deps_.speak(message);
                 }
                 return;
             }
@@ -1507,11 +1606,123 @@ std::optional<AppController::ChatRefusal> AppController::begin_pointing(
     return std::nullopt;
 }
 
+std::optional<AppController::ChatRefusal> AppController::begin_intent_routing(
+    const std::string& request_id, std::string utterance, std::string display_prompt,
+    ViewId source, std::optional<HWND> voice_window) {
+    const bool spoken = voice_window.has_value();
+    if (busy_) return ChatRefusal{"busy", "A reply is already in progress."};
+
+    const auto provider = settings_.active();
+    if (provider.model.empty())
+        return ChatRefusal{"not_configured", "No model is selected for " + provider.label + ". Choose one in Settings."};
+    const auto endpoint = url::parse_base_url(provider.base_url);
+    if (!endpoint.ok()) return ChatRefusal{"not_configured", endpoint.error};
+    std::string api_key;
+    if (deps_.credentials)
+        if (auto stored = deps_.credentials->get(key_name(provider.id, *endpoint.url))) api_key = std::move(*stored);
+    if (api_key.empty() && !url::is_loopback_host(endpoint.url->host))
+        return ChatRefusal{"not_configured", "Add an API key for " + provider.label + " in Settings."};
+    if (!deps_.transport || !deps_.run_on_ui)
+        return ChatRefusal{"bad_response", "The app is not fully initialised."};
+
+    if (deps_.stop_pointing) deps_.stop_pointing();
+    if (worker_.joinable()) worker_.join();
+    start_request(request_id, spoken, true);
+    active_model_ = provider.model;
+    reply_so_far_.clear();
+    const auto generation = pointing_generation_;
+    if (spoken) {
+        if (deps_.show_caption) deps_.show_caption("Checking request");
+    } else {
+        send_to_view(ViewId::Main, protocol::chat_started(request_id, provider.id, provider.model, display_prompt));
+    }
+
+    const auto prompt_texts = pointing::build_intent_prompt(utterance);
+    ChatOptions options;
+    options.model = provider.model;
+    options.max_output_tokens = provider.max_output_tokens > 0
+        ? std::min(provider.max_output_tokens, 64) : 64;
+    std::vector<ChatMessage> prompt{
+        {Role::System, prompt_texts.system_prompt},
+        {Role::User, prompt_texts.user_json},
+    };
+    worker_ = std::jthread([this, alive = alive_, transport = deps_.transport, post = deps_.run_on_ui,
+                            request_id, utterance = std::move(utterance), display_prompt = std::move(display_prompt),
+                            source, voice_window, spoken, generation, provider, base_url = endpoint.url->to_string(),
+                            api_key = std::move(api_key), prompt = std::move(prompt), options](std::stop_token stop) {
+        std::string response;
+        const auto started = std::chrono::steady_clock::now();
+        auto client = make_chat_provider(provider.id, *transport, base_url, api_key);
+        const ChatResult result = client->chat(prompt, {}, {}, options, ChatSink{[&](std::string_view chunk) {
+            if (response.size() <= 512) response.append(chunk.substr(0, 513 - response.size()));
+        }}, stop);
+        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - started).count();
+        log::info("pointing intent request completed: provider=" + provider.id +
+                  ", elapsed_ms=" + std::to_string(elapsed));
+        const bool complete = result.status == ChatStatus::Ok && result.stop_reason != "length" &&
+            result.stop_reason != "max_tokens" && response.size() <= 512 && !stop.stop_requested();
+        const auto decision = complete ? pointing::parse_intent_decision(response) : pointing::IntentDecision::Invalid;
+        post([this, alive, stop, request_id, utterance = std::move(utterance),
+              display_prompt = std::move(display_prompt), source, voice_window, spoken, generation,
+              provider_id = provider.id, provider_model = provider.model, base_url, decision,
+              failure = result.message.empty() ? std::string("The model did not return a valid intent decision.")
+                                               : result.message]() mutable {
+            if (!alive->load() || active_request_ != request_id) return;
+            busy_ = false;
+            active_pointing_ = false;
+            active_request_.clear();
+            auto resume = wil::scope_exit([this] { resume_after_request(); });
+            if (stop.stop_requested() || generation != pointing_generation_) {
+                if (deps_.show_caption) deps_.show_caption({});
+                if (!spoken) send_to_view(ViewId::Main, protocol::chat_done(request_id, "cancelled", {}, {}));
+                return;
+            }
+            const auto active = settings_.active();
+            const auto current_endpoint = url::parse_base_url(active.base_url);
+            if (active.id != provider_id || active.model != provider_model || !current_endpoint.ok() ||
+                current_endpoint.url->to_string() != base_url) {
+                const std::string changed = "The selected provider changed. Please try again.";
+                if (spoken) report_voice_point_failure("Provider changed", changed);
+                else send_to_view(ViewId::Main, protocol::chat_error(request_id, "provider_changed", changed));
+                return;
+            }
+            if (decision == pointing::IntentDecision::Invalid) {
+                if (spoken) report_voice_point_failure("Couldn't route request", failure);
+                else send_to_view(ViewId::Main, protocol::chat_error(request_id, "point_intent", failure));
+                return;
+            }
+
+            if (decision == pointing::IntentDecision::Pointing) {
+                if (const auto refusal = begin_pointing(request_id, std::move(utterance), std::move(display_prompt),
+                                                        source, voice_window, true)) {
+                    if (spoken) {
+                        const std::string cue = refusal->code == "point_window" ? "Keep the target app open"
+                            : refusal->code == "busy" ? "Buddy is busy" : "Pointing unavailable";
+                        report_voice_point_failure(cue, refusal->message);
+                    } else {
+                        send_to_view(ViewId::Main, protocol::chat_error(request_id, refusal->code, refusal->message));
+                    }
+                }
+                return;
+            }
+
+            if (spoken && deps_.show_caption) deps_.show_caption({});
+            if (const auto refusal = begin_chat(request_id, utterance, source, spoken, {}, !spoken)) {
+                if (spoken) send(protocol::voice_state("error", refusal->message + " The request could not continue."));
+                else send_to_view(ViewId::Main, protocol::chat_error(request_id, refusal->code, refusal->message));
+            }
+        });
+    });
+    return std::nullopt;
+}
+
 // Starts a reply to `text`. Returns why not when the request cannot be started; nothing has been
 // sent to the UI in that case, so the caller decides where the reason is shown.
 std::optional<AppController::ChatRefusal> AppController::begin_chat(const std::string& request_id,
                                                                     const std::string& text, ViewId source,
-                                                                    bool voice_request, std::string_view capture_id) {
+                                                                    bool voice_request, std::string_view capture_id,
+                                                                    bool already_started) {
     if (busy_) return ChatRefusal{"busy", "A reply is already in progress."};
     const settings::ProviderConfig provider = settings_.active();
     if (provider.model.empty()) {
@@ -1535,29 +1746,32 @@ std::optional<AppController::ChatRefusal> AppController::begin_chat(const std::s
     if (!capture_id.empty() && (!capture || !capture->approved || capture->id != capture_id)) {
         return ChatRefusal{"capture_stale", "Review the screenshot for this message again."};
     }
-    pause_lesson();
+    start_request(request_id, voice_request, false);
     if (!settings_.muted && settings_.speech_provider == "kokoro" && deps_.prepare_local_speech)
         deps_.prepare_local_speech();
     const auto* current = lesson_steps_.empty() ? nullptr : &lesson_steps_[lesson_index_];
     const auto* memory = current && current->memory ? &*current->memory : nullptr;
-    pending_lesson_ = capture_id.empty() && !lesson::text_only(text)
+    const bool text_only = lesson::text_only(text);
+    pending_lesson_ = capture_id.empty() && !text_only
         ? lesson::prepare_pointer(text, memory)
         : lesson::Steps{};
-    allow_model_example_ = capture_id.empty() && pending_lesson_.empty() && !lesson::text_only(text) &&
+    allow_model_example_ = capture_id.empty() && pending_lesson_.empty() && !text_only &&
         lesson::may_illustrate_answer(text);
+    const bool selected_scene_context = current && prepared_lesson_ && current->rotatable &&
+        !selected_lesson_axis_.empty() && !text_only && pending_lesson_.empty() &&
+        !allow_model_example_ && capture_id.empty() && lesson::refers_to_cube(text);
+    keep_cube_for_reply_ = selected_scene_context;
     conversation_.push_back({Role::User, text});
-    busy_ = true;
-    active_voice_request_ = voice_request;
-    active_request_ = request_id;
     reply_so_far_.clear();
     active_model_ = provider.model;
-    send_to_view(ViewId::Main, protocol::chat_started(request_id, provider.id, provider.model, text));
+    if (!already_started)
+        send_to_view(ViewId::Main, protocol::chat_started(request_id, provider.id, provider.model, text));
 
     // Everything the worker needs is copied in, so it shares no mutable state with this thread.
     std::vector<ChatMessage> messages;
     messages.reserve(conversation_.size() + 1);
-    const bool allow_drawing = pending_lesson_.empty() && !lesson::text_only(text);
-    const bool request_drawing = allow_drawing && lesson::asks_to_draw(text,current && current->source.is_object());
+    const bool request_drawing = pending_lesson_.empty() && lesson::asks_to_draw(text,current && current->source.is_object());
+    const bool allow_drawing = pending_lesson_.empty() && !text_only && (!selected_scene_context || request_drawing);
     const bool plan_only = request_drawing && !allow_model_example_;
     std::string instruction = plan_only ? kCanvasPlanFormat : kTutorSystemPrompt;
     if (voice_request && !plan_only)
@@ -1579,12 +1793,23 @@ std::optional<AppController::ChatRefusal> AppController::begin_chat(const std::s
             "You may reassign the pointer or write an integer through it. Use straight-line statements, without a "
             "main wrapper. Buddy will draw and narrate that example. If it does not fit, answer normally.";
     }
+    // Only the host-authored cube and its validated selection belong in this turn's
+    // system context. Keep the user's text and stored conversation unchanged.
+    if (selected_scene_context) {
+        instruction += "\nUse this canvas context only for related questions. Ignore it for other topics."
+                       "\nSelected axis: " + selected_lesson_axis_ +
+                       "\nCurrent cube pose: " + current->source.dump();
+        if (!plan_only)
+            instruction += "\nExplain axis motion in words. Keep the current drawing unless asked to change it.";
+    }
     messages.push_back({Role::System, std::move(instruction)});
     messages.insert(messages.end(), conversation_.begin(), conversation_.end());
-    if (allow_drawing && current && current->source.is_object() && messages.size() >= 3) {
-        auto& previous = messages[messages.size()-2];
-        if (previous.role == Role::Assistant)
-            previous.text += "\nCurrently displayed canvas step: " + current->source.dump();
+    if (allow_drawing && current && current->source.is_object() && selected_lesson_axis_.empty()) {
+        // A panel example belongs with the question, even when there is no chat history yet.
+        if (prepared_lesson_)
+            messages.back().text += "\nCurrently displayed canvas step: " + current->source.dump();
+        else if (messages.size() >= 3 && messages[messages.size()-2].role == Role::Assistant)
+            messages[messages.size()-2].text += "\nCurrently displayed canvas step: " + current->source.dump();
     }
 
     ChatOptions options;
@@ -1607,7 +1832,8 @@ std::optional<AppController::ChatRefusal> AppController::begin_chat(const std::s
     worker_ = std::jthread(
         [this, alive = alive_, transport = deps_.transport, run_on_ui = deps_.run_on_ui,
          provider_id = provider.id, base_url = endpoint.url->to_string(), api_key = std::move(api_key), messages = std::move(messages),
-         images = std::move(images), displayed = allow_drawing && current ? current->source : nlohmann::json(nullptr),
+          images = std::move(images), displayed = allow_drawing && current &&
+              (selected_lesson_axis_.empty() || selected_scene_context) ? current->source : nlohmann::json(nullptr),
          options, request_id, question = text, allow_drawing, request_drawing, plan_only, voice_request,
          pointer_example = allow_model_example_](std::stop_token stop) {
             auto buffer = std::make_shared<DeltaBuffer>();
@@ -1699,8 +1925,12 @@ std::optional<AppController::ChatRefusal> AppController::begin_chat(const std::s
                     publish(drawing[i].caption);
                 }
             }
-            run_on_ui([this, alive, buffer, request_id, result = std::move(result), drawing = std::move(drawing), failed]() mutable {
+            run_on_ui([this, alive, buffer, request_id, stop, result = std::move(result), drawing = std::move(drawing), failed]() mutable {
                 if (!alive->load()) return;
+                if (stop.stop_requested()) {
+                    result.status = ChatStatus::Cancelled;
+                    result.stop_reason = "cancelled";
+                }
                 flush_deltas(request_id, *buffer);
                 finish_chat(request_id, result, std::move(drawing), failed);
             });
@@ -1758,13 +1988,17 @@ void AppController::finish_chat(const std::string& request_id, const ChatResult&
                     step.caption = text::truncate_utf8(scene_intro + " " + full, caption::kMaxSpeechBytes);
             }
         }
-        if (drawing.empty() || result.status == ChatStatus::Cancelled) dismiss_lesson();
+        // A cancelled or failed explanation should leave the selected example
+        // available for a retry. A cancelled drawing must never be revealed.
+        if (!keep_cube_for_reply_ && (drawing.empty() || result.status == ChatStatus::Cancelled)) dismiss_lesson();
         if (result.status == ChatStatus::Ok && !drawing.empty()) {
+            selected_lesson_axis_.clear();
             lesson_steps_ = std::move(drawing);
+            prepared_lesson_ = false;
             lesson_index_ = 0;
             show_lesson_step();
             if (deps_.reveal_drawing) deps_.reveal_drawing();
-        } else if (result.status == ChatStatus::Ok && !spoken_reply.empty()) {
+        } else if (result.status == ChatStatus::Ok && !spoken_reply.empty() && waiting_questions_.empty()) {
             if (drawing_failed)
                 send_to_view(ViewId::Main, protocol::host_error("drawing_failed",
                     "Buddy could not draw this explanation. Try asking for a simpler diagram."));
@@ -1777,11 +2011,12 @@ void AppController::finish_chat(const std::string& request_id, const ChatResult&
         }
         send_to_view(ViewId::Main, protocol::chat_done(request_id, result.stop_reason, result.input_tokens, result.output_tokens));
     } else {
-        dismiss_lesson();
+        if (!keep_cube_for_reply_) dismiss_lesson();
         log::warn(std::string("chat failed: ") + to_code(result.status) + ", HTTP " +
                   std::to_string(result.http_status));
         send_to_view(ViewId::Main, protocol::chat_error(request_id, to_code(result.status), result.message));
     }
+    resume_after_request();
 }
 
 }  // namespace buddy

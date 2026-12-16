@@ -2,7 +2,9 @@
 .canvas-bar, .ink-tools, .step-tools { display: flex; align-items: center; gap: 4px; }
 .canvas-bar { padding: 6px 9px 6px 13px; -webkit-app-region: drag; app-region: drag; }
 .canvas-bar h1 { margin-right: auto; font-size: 14px; font-weight: 600; }
-.canvas-bar button { -webkit-app-region: no-drag; app-region: no-drag; }
+.canvas-bar button, .canvas-bar select { -webkit-app-region: no-drag; app-region: no-drag; }
+.canvas-bar select { width: 7em; padding: 4px; font-size: 12px; }
+#example-error { padding: 4px 10px; font-size: 12px; }
 .drawing-window button { font-size: 12px; padding: 4px 8px; }
 #hide-button { font-size: 19px; line-height: 1; }
 .sheet {
@@ -21,13 +23,21 @@
 #arrowhead path { fill: var(--bd-accent); }
 #scene .line { stroke: var(--bd-text); stroke-width: 2.5; stroke-linecap: round; }
 #scene text { fill: var(--bd-text); font: 18px var(--bd-font-mono); dominant-baseline: text-before-edge; }
+#scene.prepared text { font-size: 25px; paint-order: stroke; stroke: var(--bd-bg); stroke-width: 2px; }
+#scene .arrow.selected-axis { stroke-width: 5; }
+#scene text.selected-axis { fill: var(--bd-accent); font-weight: bold; text-decoration: underline; }
 .ink-tools { padding: 4px 8px; }
 #lesson-position { margin-right: auto; color: var(--bd-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+#axis-selection { margin-right: auto; width: 7.5em; padding: 3px 4px; font-size: 12px; }
 #lesson { padding: 8px 10px; border-top: 1px solid var(--line); }
-#lesson-sentence { font-size: 14px; line-height: 1.35; margin-bottom: 7px; }
+#lesson-sentence {
+  font-size: 14px; line-height: 1.35; margin-bottom: 7px;
+  max-height: 4.05em; overflow-y: auto; overflow-wrap: anywhere;
+}
 .step-tools { flex-wrap: wrap; }
 .step-tools button:last-child { margin-left: auto; }
 @media (max-height: 270px) {
+  #scene.prepared text { font-size: 34px; }
   .canvas-bar, .ink-tools, #lesson { padding-block: 2px; }
-  #lesson-sentence { font-size: 12px; margin-bottom: 3px; }
+  #lesson-sentence { font-size: 12px; max-height: 2.7em; margin-bottom: 3px; }
 }

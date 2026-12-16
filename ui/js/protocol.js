@@ -14,6 +14,9 @@ const MAX_LOG_BYTES = 2000;
 const MAX_BASE_URL = 2048;
 const MAX_TEXT = 1024 * 1024;
 const MAX_CAPTURE_BASE64 = 8 * 1024 * 1024;
+const lessonFields = ['step','count','playing','caption','focus','rotatable'];
+const lessonAxisFields = ['axis_selectable','selected_axis'];
+const lessonAxes = ['', 'local_x','local_y','local_z','world_x','world_y','world_z'];
 
 const ID_RE = /^[a-z0-9_-]{1,64}$/;
 const MODEL_RE = /^[A-Za-z0-9._:/@-]{0,128}$/;
@@ -50,7 +53,9 @@ const OUTGOING = {
     byteLength(p.text) <= MAX_CHAT_TEXT_BYTES,
   'chat.cancel': (p) => hasExactly(p, ['request_id']) && isId(p.request_id),
   'lesson.control': (p) => hasExactly(p, ['action']) &&
-    ['previous','next','pause','replay','dismiss','rotate_left','rotate_right'].includes(p.action),
+    ['previous','next','pause','replay','dismiss','rotate_left','rotate_right',
+      'example_vector_projection','example_local_world_cube'].includes(p.action),
+  'lesson.axis_select': (p) => hasExactly(p, ['axis']) && lessonAxes.includes(p.axis),
   'chat.clear': (p) => hasExactly(p, []),
   'voice.cancel': (p) => hasExactly(p, []),
   'settings.set_theme': (p) => hasExactly(p, ['theme']) && isId(p.theme),
@@ -243,7 +248,16 @@ const INCOMING = {
     ['instruction','highlight','expect','why'].every(k => isString(p[k], 1000)),
   'guidance.done': (p) => hasExactly(p, ['reason']) && isString(p.reason, 80),
   'guidance.error': (p) => hasExactly(p, ['code','detail']) && isString(p.code, 80) && isString(p.detail, 1000),
-  'lesson.state': (p) => hasExactly(p, ['step','count','playing','caption','focus','rotatable']) && isBool(p.rotatable) &&
+  'lesson.state': (p) => (hasExactly(p, lessonFields) ||
+    (hasExactly(p, [...lessonFields,'prepared']) && isBool(p.prepared)) ||
+    hasExactly(p, [...lessonFields,...lessonAxisFields]) ||
+    (hasExactly(p, [...lessonFields,'prepared',...lessonAxisFields]) && isBool(p.prepared)) ||
+    (hasExactly(p, [...lessonFields,'prepared',...lessonAxisFields,'axis_locked']) &&
+      isBool(p.prepared) && isBool(p.axis_locked) && (!p.axis_locked || p.axis_selectable))) &&
+    (!Object.hasOwn(p, 'axis_selectable') ||
+      (isBool(p.axis_selectable) && lessonAxes.includes(p.selected_axis) &&
+        (p.axis_selectable ? p.prepared === true && p.rotatable === true : p.selected_axis === ''))) &&
+    isBool(p.rotatable) &&
     Number.isInteger(p.count) && p.count >= 0 && p.count <= 16 &&
     Number.isInteger(p.step) && p.step >= (p.count ? 1 : 0) && p.step <= p.count &&
     isBool(p.playing) && isString(p.caption, 512) && (p.focus === null || (p.count > 0 &&

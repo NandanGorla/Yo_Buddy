@@ -12,9 +12,15 @@
 <body class="drawing-window">
   <header class="canvas-bar">
     <h1>Drawing canvas</h1>
+    <select id="example" aria-label="Open a drawing example">
+      <option value="" selected disabled>Examples</option>
+      <option value="example_vector_projection">2D vector projection</option>
+      <option value="example_local_world_cube">3D cube axes</option>
+    </select>
     <button id="pin-button" class="btn quiet" type="button" aria-pressed="false">Pin</button>
     <button id="hide-button" class="btn quiet" type="button" aria-label="Hide drawing canvas" title="Hide (Esc)">×</button>
   </header>
+  <p id="example-error" role="status" hidden></p>
   <main class="sheet">
     <svg id="canvas" viewBox="0 0 576 352" tabindex="0" aria-label="Drawing surface. Draw with your mouse, pen or finger.">
       <defs><marker id="arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto">
@@ -26,6 +32,19 @@
   </main>
   <div class="ink-tools">
     <span id="lesson-position" aria-live="polite"></span>
+    <select id="axis-selection" aria-label="Select axis for follow-up" title="Choose an axis to ask about" hidden>
+      <option value="">Pick axis</option>
+      <optgroup label="Local axes">
+        <option value="local_x">Local X</option>
+        <option value="local_y">Local Y</option>
+        <option value="local_z">Local Z</option>
+      </optgroup>
+      <optgroup label="World axes">
+        <option value="world_x">World X</option>
+        <option value="world_y">World Y</option>
+        <option value="world_z">World Z</option>
+      </optgroup>
+    </select>
     <button class="btn quiet" type="button" data-lesson="rotate_left" aria-label="Rotate left" title="Rotate left" hidden>↶</button>
     <button class="btn quiet" type="button" data-lesson="rotate_right" aria-label="Rotate right" title="Rotate right" hidden>↷</button>
     <button id="undo" class="btn quiet" type="button" disabled>Undo ink</button>

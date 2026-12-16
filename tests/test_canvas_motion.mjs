@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { canvasSceneRenderer } from '../ui/js/canvas-scene.js';
-import { validateHostMessage } from '../ui/js/protocol.js';
+import { buildMessage, validateHostMessage } from '../ui/js/protocol.js';
 
 function pose(x) {
   return [
@@ -12,6 +12,26 @@ function pose(x) {
 }
 const frames = [pose(0), pose(700), pose(200)];
 const payload = { shapes: frames.at(-1), frames };
+
+test('lesson messages accept the prepared example flag and older lesson states', () => {
+  const state = { step: 1, count: 2, playing: false, caption: 'Project onto x.', focus: null, rotatable: false };
+  const accepts = payload => validateHostMessage({ v: 1, type: 'lesson.state', payload }).ok;
+  assert.ok(accepts(state));
+  assert.ok(accepts({ ...state, prepared: true }));
+  assert.ok(accepts({ ...state, prepared: false }));
+  assert.equal(accepts({ ...state, prepared: 'yes' }), false);
+  const axisState = { ...state, prepared: true, rotatable: true, axis_selectable: true, selected_axis: 'world_y' };
+  assert.ok(accepts(axisState));
+  assert.ok(accepts({ ...axisState, axis_locked: true }));
+  assert.ok(accepts({ ...axisState, axis_locked: false }));
+  assert.equal(accepts({ ...axisState, axis_locked: 'true' }), false);
+  assert.equal(accepts({ ...axisState, axis_selectable: false, selected_axis: '', axis_locked: true }), false);
+  assert.equal(accepts({ ...axisState, selected_axis: 'world_bad' }), false);
+  assert.equal(accepts({ ...axisState, axis_selectable: false }), false);
+  assert.deepEqual(buildMessage('lesson.axis_select', { axis: 'local_x' }).payload, { axis: 'local_x' });
+  assert.deepEqual(buildMessage('lesson.axis_select', { axis: '' }).payload, { axis: '' });
+  assert.throws(() => buildMessage('lesson.axis_select', { axis: 'world_bad' }));
+});
 
 test('the bridge accepts static and bounded animated scenes with corresponding poses', () => {
   const accepts = p => validateHostMessage({ v: 1, type: 'canvas.scene', payload: p }).ok;

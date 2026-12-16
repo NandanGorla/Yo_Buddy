@@ -412,7 +412,10 @@ private:
                 controller_->set_muted(!controller_->settings().muted);
                 sync_shell();
                 break;
-            case kCmdCancelVoice: cancel_voice(); break;
+            case kCmdCancelVoice:
+                if (controller_) controller_->cancel_voice();
+                else cancel_voice();
+                break;
             case kCmdSetupWhisper: offer_whisper_setup(); break;
             case kCmdQuit: DestroyWindow(host_); break;
             default: break;
@@ -682,7 +685,9 @@ private:
 
     void speak(std::string text, std::function<void(bool)> finished = {}, std::string next = {}) {
         stop_speech();
-        if (!controller_ || !speech_ || !cloud_speech_ || controller_->settings().muted) {
+        const auto input = voice_ ? voice_->state() : VoiceSession::State::Idle;
+        if (!controller_ || !speech_ || !cloud_speech_ || controller_->settings().muted ||
+            input == VoiceSession::State::Listening || input == VoiceSession::State::Transcribing) {
             if (finished) finished(false);
             return;
         }

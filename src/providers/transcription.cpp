@@ -109,7 +109,12 @@ TranscriptionResult LocalTranscriber::transcribe(std::span<const std::uint8_t> w
         return fail("The transcription server sent a reply Buddy could not read.", HttpOutcome::Completed, status);
     }
     std::string value(text::trim_ascii(text->get_ref<const std::string&>()));
-    if (value.empty()) return fail("No speech was recognised.", HttpOutcome::Completed, status);
+    const auto normalized = text::to_lower_ascii(value);
+    if (value.empty() || normalized == "[blank_audio]" || normalized == "[silence]" ||
+        normalized == "(silence)" || normalized == "[no speech]" || normalized == "[music]" ||
+        normalized == "(music)" || normalized == "[inaudible]") {
+        return fail("No speech was recognised.", HttpOutcome::Completed, status);
+    }
     return {true, std::move(value), {}, HttpOutcome::Completed, status};
 }
 

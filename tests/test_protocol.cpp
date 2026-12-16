@@ -60,6 +60,16 @@ TEST_CASE("protocol: every UI message type parses", "[protocol]") {
     CHECK(log.level == "warn");
 }
 
+TEST_CASE("protocol: lesson axis selection accepts only the bounded axis set", "[protocol][lesson]") {
+    CHECK(expect<LessonAxisSelect>(envelope("lesson.axis_select", {{"axis", "local_x"}})).axis == "local_x");
+    CHECK(expect<LessonAxisSelect>(envelope("lesson.axis_select", {{"axis", "world_z"}})).axis == "world_z");
+    CHECK(expect<LessonAxisSelect>(envelope("lesson.axis_select", {{"axis", ""}})).axis.empty());
+    for (const auto* axis : {"X", "local_a", "world_x;anything", "local_x "}) {
+        CHECK(error_of(envelope("lesson.axis_select", {{"axis", axis}})) == "invalid_payload");
+    }
+    CHECK(error_of(envelope("lesson.axis_select", json::object())) == "invalid_payload");
+}
+
 TEST_CASE("protocol: an empty model is allowed (not chosen yet)", "[protocol]") {
     const auto provider = expect<SetProvider>(
         envelope("settings.set_provider", {{"provider", "openai"}, {"base_url", "https://api.openai.com/v1"}, {"model", ""}}));

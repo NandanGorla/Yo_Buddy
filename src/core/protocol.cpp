@@ -87,8 +87,17 @@ ParseResult parse_payload(const std::string& type, const json& p) {
         const auto* action = string_field(p, "action");
         if (!action || (*action != "next" && *action != "previous" && *action != "pause" &&
                         *action != "replay" && *action != "dismiss" && *action != "rotate_left" &&
-                        *action != "rotate_right")) return bad_payload(type, "invalid lesson action");
+                        *action != "rotate_right" && *action != "example_vector_projection" &&
+                        *action != "example_local_world_cube")) return bad_payload(type, "invalid lesson action");
         return ok(LessonControl{*action});
+    }
+    if (type == "lesson.axis_select") {
+        if (!has_exactly(p, {"axis"})) return bad_payload(type, "expected axis");
+        const auto* axis = string_field(p, "axis");
+        if (!axis || (!axis->empty() && *axis != "local_x" && *axis != "local_y" && *axis != "local_z" &&
+                      *axis != "world_x" && *axis != "world_y" && *axis != "world_z"))
+            return bad_payload(type, "invalid axis");
+        return ok(LessonAxisSelect{*axis});
     }
     if (type == "chat.clear") {
         if (!has_exactly(p, {})) return bad_payload(type, "expected an empty payload");

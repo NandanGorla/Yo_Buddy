@@ -13,14 +13,18 @@ struct IllustratedStep {
 };
 using Walkthrough = std::vector<IllustratedStep>;
 
+enum class PreparedExample { VectorProjection, LocalWorldCube };
+
 inline constexpr std::size_t max_plan_bytes = 24576;
 Walkthrough parse_drawing(std::string_view plan);
 Walkthrough parse_drawing(std::string_view plan, std::string_view question,
                           std::string* error = nullptr, const nlohmann::json& displayed = nullptr);
 nlohmann::json drawing_schema(std::string_view question = {});
 Walkthrough illustrate_pointer(Steps steps);
+Walkthrough prepared_example(PreparedExample example);
 bool rotate(IllustratedStep& step, int degrees);
 bool text_only(std::string_view question);
+bool refers_to_cube(std::string_view question);
 bool asks_to_draw(std::string_view question, bool has_scene = false);
 
 // The tagged drawing is private to the host. Hold a partial opening tag across network chunks.

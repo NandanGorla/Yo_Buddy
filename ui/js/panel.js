@@ -7,6 +7,9 @@ const canvas = byId('canvas');
 const scene = byId('scene');
 const ink = byId('ink');
 const renderScene = canvasSceneRenderer(canvas, scene, ink);
+const example = byId('example');
+const exampleError = byId('example-error');
+const axisSelection = byId('axis-selection');
 let panelOptions;
 let stroke;
 let pointer;
@@ -65,13 +68,42 @@ bridge.on('app.state', state => {
   byId('pin-button').setAttribute('aria-pressed', String(panelOptions.pinned));
   byId('pin-button').textContent = panelOptions.pinned ? 'Pinned' : 'Pin';
 });
+function markSelectedAxis() {
+  for (const node of scene.querySelectorAll('.selected-axis')) node.classList.remove('selected-axis');
+  if (!axisSelection.value) return;
+  // The prepared cube emits local XYZ then world XYZ, each with a matching label.
+  const index = axisSelection.selectedIndex - 1;
+  scene.querySelectorAll('.arrow')[index]?.classList.add('selected-axis');
+  scene.querySelectorAll('text')[index]?.classList.add('selected-axis');
+}
 bridge.on('canvas.scene', payload => {
   renderScene(payload);
+  markSelectedAxis();
   updateInkTools();
 });
+example.onchange = () => {
+  exampleError.hidden = true;
+  bridge.send('lesson.control', { action: example.value });
+  example.value = '';
+};
+axisSelection.onchange = () => bridge.send('lesson.axis_select', { axis: axisSelection.value });
+bridge.on('host.error', ({ code, message }) => {
+  if (code === 'lesson_example_busy' || code === 'lesson_example_invalid') {
+    exampleError.textContent = message;
+    exampleError.hidden = false;
+  }
+});
 const controls = document.querySelectorAll('[data-lesson]');
-bridge.on('lesson.state', ({ step, count, caption, playing, rotatable }) => {
+bridge.on('lesson.state', ({ step, count, caption, playing, rotatable, prepared = false,
+  axis_selectable = false, selected_axis = '', axis_locked = false }) => {
+  scene.classList.toggle('prepared', prepared);
+  exampleError.hidden = true;
   byId('lesson').hidden = !count;
+  byId('lesson-position').hidden = axis_selectable;
+  axisSelection.hidden = !axis_selectable;
+  axisSelection.disabled = axis_locked;
+  axisSelection.value = axis_selectable ? selected_axis : '';
+  markSelectedAxis();
   byId('lesson-position').textContent = count ? 'Step ' + step + ' of ' + count : '';
   byId('lesson-sentence').textContent = caption;
   for (const button of controls) {

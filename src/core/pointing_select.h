@@ -35,12 +35,21 @@ struct PointingDecision {
     std::string text;  // optional cue for Point, or message for Clarify/None
 };
 
+enum class IntentDecision { Pointing, Chat, Invalid };
+
 // Classifies typed or spoken input as a pointing/screen-guidance request while preserving the
 // complete trimmed utterance for model reasoning.
 UtteranceRoute classify_utterance(std::string_view input);
 
+// Polite or indirect requests may need a text-only model decision before any controls are read.
+bool needs_intent_decision(std::string_view input);
+
 // Cleans Explorer taskbar labels such as "Obsidian pinned" or "Vivaldi - 1 running window".
 std::string taskbar_app_name(std::string_view label);
+
+// Builds a text-only chat-versus-pointing intent request.
+PromptTexts build_intent_prompt(std::string_view utterance);
+IntentDecision parse_intent_decision(std::string_view raw);
 
 // JSON schema for OpenAI-compatible local servers that enforce structured output.
 nlohmann::json selection_schema();

@@ -107,6 +107,7 @@ struct CaptureResolve {                               // "capture.resolve"     {
     std::string action;                              // "approve" | "discard"
 };
 struct LessonControl { std::string action; };
+struct LessonAxisSelect { std::string axis; };        // "lesson.axis_select" {axis}; empty clears selection
 struct GuidanceStart {                               // "guidance.start"      {goal, target_hwnd}
     std::string goal;
     std::uintptr_t target_hwnd = 0;                  // HWND as an integer; 0 = foreground window
@@ -119,7 +120,7 @@ using UiMessage = std::variant<AppReady, ChatSend, ChatCancel, ChatClear, VoiceC
                                SetSpeech, SetElevenVoice, ListElevenVoices,
                                SetApiKey, ClearApiKey, UiLog, SetHotkey, SetPanel, WindowHide, OpenMain, OpenPanel,
                                LocalTestModel, SetCapturePolicy, OverlayDebug, CaptureRequest, CaptureResolve,
-                               GuidanceStart, GuidanceNext, GuidanceStop, LessonControl>;
+                               GuidanceStart, GuidanceNext, GuidanceStop, LessonControl, LessonAxisSelect>;
 
 struct ParseResult {
     std::optional<UiMessage> message;

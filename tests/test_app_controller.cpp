@@ -2,6 +2,7 @@
 // messages the controller sends back to the UI are captured and checked. The model backend is
 // the scripted FakeTransport.
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <wil/resource.h>
 
 #include <algorithm>
@@ -246,14 +247,16 @@ TEST_CASE("pointing enforces provider configuration and capture exclusions", "[c
     SECTION("cloud provider without an API key is refused before observing") {
         Harness h("point-nokey");
         HWND desktop = GetShellWindow();
+        unsigned capture_calls = 0;
         h.make_controller([&](AppController::Deps& deps) {
-            deps.capture_foreground_window = [&](ViewId) { return desktop; };
+            deps.capture_foreground_window = [&](ViewId) { ++capture_calls; return desktop; };
             deps.point_companion = [&](HWND, const RECT&, POINT, std::string) { return true; };
         });
         h.ui("chat.send", {{"request_id", "point-1"}, {"text", "/point Display settings"}});
         const auto errors = h.of_type("chat.error");
         REQUIRE(errors.size() == 1);
         CHECK(errors[0]["code"] == "not_configured");
+        CHECK(capture_calls == 0);
         CHECK(h.transport.calls == 0);
         CHECK_FALSE(h.controller->chat_in_progress());
     }
@@ -269,7 +272,7 @@ TEST_CASE("pointing enforces provider configuration and capture exclusions", "[c
                     deps.point_companion = [&](HWND, const RECT&, POINT, std::string) { return true; };
                 });
                 h.ui("settings.set_capture", {{"exclusions", {id.identity->title}}, {"send_preview", false}});
-                h.ui("chat.send", {{"request_id", "point-2"}, {"text", "Where is Display?"}});
+                h.ui("chat.send", {{"request_id", "point-2"}, {"text", "Point to Display."}});
                 const auto errors = h.of_type("chat.error");
                 REQUIRE(errors.size() == 1);
                 CHECK(errors[0]["code"] == "point_window");
@@ -333,6 +336,7 @@ TEST_CASE("pointer chat draws and narrates each verified step, including spoken 
     CHECK(h.transport.calls == 2);
     h.ui("app.ready");
     CHECK(h.of_type("lesson.state").back()["count"] == 2);
+    CHECK(h.of_type("lesson.state").back()["prepared"] == false);
     h.ui("lesson.control", {{"action","dismiss"}});
     CHECK(drawings.back().empty());
     CHECK(h.of_type("lesson.state").back()["count"] == 0);
@@ -377,6 +381,200 @@ TEST_CASE("illustrated chat uses a model scene, updates it from voice and rotate
     CHECK(std::get<overlay::Line>(scene.front()).x1 != x);
     CHECK(h.transport.calls == 2);
     CHECK(h.spoken.size() == 2);
+}
+
+TEST_CASE("panel examples share lesson playback and rotate locally before the first chat", "[controller][drawing][lesson]") {
+    Harness h("prepared-examples");
+    overlay::Drawing scene;
+    std::vector<std::function<void(bool)>> endings;
+    h.make_controller([&](auto& deps) {
+        deps.draw_lesson = [&](const auto& drawing, const auto&) { scene = drawing; };
+        deps.narrate_lesson = [&](std::string sentence, auto, auto done) {
+            h.spoken.push_back(std::move(sentence));
+            endings.push_back(std::move(done));
+        };
+    });
+    const auto control = [&](auto action) { h.ui("lesson.control", {{"action",action}}, ViewId::Panel); };
+    control("example_vector_projection");
+    REQUIRE(h.has("lesson.state"));
+    CHECK(h.of_type("lesson.state").back()["prepared"] == true);
+    CHECK(h.of_type("lesson.state").back()["count"] == 2);
+    CHECK_FALSE(h.of_type("lesson.state").back()["rotatable"].get<bool>());
+    control("next");
+    REQUIRE(endings.size() == 2);
+    CHECK(h.spoken.back() == h.of_type("lesson.state").back()["caption"].get<std::string>());
+    control("example_local_world_cube");
+    REQUIRE(h.of_type("lesson.state").back()["rotatable"] == true);
+    REQUIRE_FALSE(scene.empty());
+    const auto edge = std::get<overlay::Line>(scene.front());
+    control("rotate_right");
+    const auto turned = std::get<overlay::Line>(scene.front());
+    CHECK(turned.x1 != edge.x1);
+    endings.front()(true); // A superseded vector narration must not advance the cube.
+    h.pump();
+    REQUIRE(h.spoken.size() == 3);
+    control("replay");
+    CHECK(std::get<overlay::Line>(scene.front()).x1 == turned.x1);
+    CHECK(h.spoken.size() == 4);
+    CHECK(h.transport.calls == 0);
+
+    SECTION("dismiss clears the local scene") {
+        h.ui("lesson.axis_select", {{"axis","local_x"}}, ViewId::Panel);
+        CHECK(h.of_type("lesson.state").back()["selected_axis"] == "local_x");
+        control("dismiss");
+        CHECK(scene.empty());
+        CHECK(h.of_type("lesson.state").back()["count"] == 0);
+        CHECK(h.of_type("lesson.state").back()["prepared"] == false);
+        CHECK(h.of_type("lesson.state").back()["selected_axis"] == "");
+        CHECK(h.transport.calls == 0);
+    }
+    SECTION("the first question can refer to the displayed pose") {
+        h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "sk-ant-test";
+        script_reply(h.transport, {"The cube turned around Y."});
+        h.ui("chat.send", {{"request_id","axes"},{"text","Explain the cube's local axes."}});
+        REQUIRE(h.wait_for_reply());
+        const auto body = h.last_request_body()["messages"].dump();
+        CHECK(body.find("Currently displayed canvas step") != std::string::npos);
+        CHECK(body.find("-20") != std::string::npos); // Starting yaw -35 plus the local turn.
+    }
+}
+
+TEST_CASE("selected prepared-cube axes stay local and scope chat and voice follow-ups", "[controller][drawing][lesson][voice]") {
+    Harness h("prepared-axis-followup");
+    overlay::Drawing scene;
+    std::vector<std::function<void(bool)>> endings;
+    h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "sk-ant-test";
+    h.make_controller([&](auto& deps) {
+        deps.draw_lesson = [&](const auto& drawing, const auto&) { scene = drawing; };
+        deps.narrate_lesson = [&](std::string sentence, auto, auto done) {
+            h.spoken.push_back(std::move(sentence));
+            endings.push_back(std::move(done));
+        };
+    });
+    h.ui("lesson.control", {{"action","example_local_world_cube"}}, ViewId::Panel);
+    h.ui("lesson.control", {{"action","rotate_right"}}, ViewId::Panel);
+    REQUIRE_FALSE(scene.empty());
+    const auto rotated_edge = std::get<overlay::Line>(scene.front());
+    const auto spoken_before_select = h.spoken.size();
+    const auto endings_before_select = endings.size();
+
+    h.ui("lesson.axis_select", {{"axis","world_y"}}, ViewId::Panel);
+    REQUIRE(h.of_type("lesson.state").back()["selected_axis"] == "world_y");
+    CHECK(h.of_type("lesson.state").back()["axis_selectable"] == true);
+    CHECK(h.spoken.size() == spoken_before_select);
+    CHECK(endings.size() == endings_before_select);
+    CHECK(h.transport.calls == 0);
+
+    script_reply(h.transport, {"The selected world Y axis stays fixed as the cube turns."});
+    h.ui("chat.send", {{"request_id","axis-chat"},{"text","Why did that one move?"}});
+    CHECK(h.of_type("lesson.state").back()["axis_locked"] == true);
+    h.ui("lesson.axis_select", {{"axis","local_z"}}, ViewId::Panel);
+    CHECK(h.of_type("lesson.state").back()["selected_axis"] == "world_y");
+    REQUIRE(h.wait_for_reply());
+    CHECK(h.of_type("lesson.state").back()["axis_locked"] == false);
+    const auto chat_body = h.last_request_body();
+    CHECK(chat_body["messages"].dump().find("world_y") == std::string::npos);
+    const auto prompt = chat_body["system"].get<std::string>();
+    CHECK(prompt.find("Selected axis: world_y") != std::string::npos);
+    CHECK(prompt.find(R"(["cube",396,184,64,-20)") != std::string::npos);
+    REQUIRE_FALSE(scene.empty());
+    CHECK(std::get<overlay::Line>(scene.front()).x1 == rotated_edge.x1);
+    CHECK(h.of_type("lesson.state").back()["selected_axis"] == "world_y");
+    CHECK(endings.size() == endings_before_select);
+
+    h.ui("lesson.control", {{"action","replay"}}, ViewId::Panel);
+    CHECK(h.of_type("lesson.state").back()["selected_axis"] == "world_y");
+    CHECK(endings.size() == endings_before_select + 1);
+    h.ui("lesson.axis_select", {{"axis","local_x"}}, ViewId::Panel);
+    // "Can you" first goes through the normal text-only intent check.
+    h.transport.on_request = [&](int call) {
+        script_reply(h.transport, {call == 2 ? R"({"intent":"chat"})" : "The local X axis turns with the cube."});
+    };
+    h.controller->submit_voice_text("Can you explain why that one started to rotate?");
+    CHECK(h.of_type("lesson.state").back()["axis_locked"] == true);
+    h.ui("lesson.axis_select", {{"axis",""}}, ViewId::Panel);
+    REQUIRE(h.pump_until([&] { return h.of_type("chat.done").size() >= 2; }));
+    h.transport.on_request = {};
+    const auto voice_body = h.last_request_body()["system"].get<std::string>();
+    CHECK(voice_body.find("Selected axis: local_x") != std::string::npos);
+    CHECK(voice_body.find("world_y") == std::string::npos);
+    REQUIRE_FALSE(scene.empty());
+    CHECK(std::get<overlay::Line>(scene.front()).x1 == rotated_edge.x1);
+    CHECK(h.of_type("lesson.state").back()["selected_axis"] == "local_x");
+    CHECK(h.of_type("lesson.state").back()["axis_locked"] == false);
+
+    script_reply(h.transport, {"The pointer p stores the address of apples."});
+    h.ui("chat.send", {{"request_id","axis-pointer"},{"text","Explain this: int apples=3, pears=5; int* p=&apples;"}});
+    REQUIRE(h.pump_until([&] { return h.of_type("chat.done").size() >= 3; }));
+    const auto pointer_body = h.last_request_body().dump();
+    CHECK(pointer_body.find("Selected axis:") == std::string::npos);
+    CHECK(pointer_body.find("Current cube pose:") == std::string::npos);
+    const auto pointer_state = h.of_type("lesson.state").back();
+    CHECK(pointer_state["focus"]["pointer"] == "p");
+    CHECK(pointer_state["focus"]["target"] == "apples");
+    CHECK(pointer_state["focus"]["value"] == 3);
+    CHECK(pointer_state["selected_axis"] == "");
+
+    h.ui("lesson.control", {{"action","example_vector_projection"}}, ViewId::Panel);
+    CHECK(h.of_type("lesson.state").back()["axis_selectable"] == false);
+    CHECK(h.of_type("lesson.state").back()["selected_axis"] == "");
+    h.ui("lesson.axis_select", {{"axis","world_x"}}, ViewId::Panel);
+    REQUIRE(h.has("host.error"));
+    CHECK(h.of_type("host.error").back()["code"] == "lesson_axis_unavailable");
+    CHECK(h.transport.calls == 4);
+}
+
+TEST_CASE("selected cube context belongs only to the related turn", "[controller][drawing][lesson]") {
+    Harness h("cube-topic");
+    h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "k";
+    h.ui("lesson.control", {{"action","example_local_world_cube"}}, ViewId::Panel);
+    h.ui("lesson.axis_select", {{"axis","local_x"}}, ViewId::Panel);
+    SECTION("referring to the drawing takes one ordinary answer and retains the selection") {
+        script_reply(h.transport, {"It moves with the cube."});
+        h.ui("chat.send", {{"request_id","motion"},{"text","Why did that one move in the drawing?"}});
+        REQUIRE(h.wait_for_reply());
+        CHECK(h.transport.calls == 1);
+        CHECK(h.last_request_body().dump().find("Selected axis: local_x") != std::string::npos);
+        CHECK(h.of_type("lesson.state").back()["selected_axis"] == "local_x");
+        CHECK(h.spoken.back() == "It moves with the cube.");
+    }
+    SECTION("ordinary questions and text-only requests have no leftover scene") {
+        const auto text = GENERATE("Text only: what is two plus two?", "What is two plus two?");
+        script_reply(h.transport, {"Four."});
+        h.ui("chat.send", {{"request_id","new-topic"},{"text",text}});
+        REQUIRE(h.wait_for_reply());
+        CHECK(h.transport.calls == 1);
+        CHECK(h.last_request_body().dump().find("Current cube pose:") == std::string::npos);
+        CHECK(h.of_type("lesson.state").back()["count"] == 0);
+        CHECK(h.of_type("lesson.state").back()["axis_locked"] == false);
+    }
+    SECTION("an intent failure releases the lock without answering") {
+        script_reply(h.transport, {"bad intent"});
+        const auto spoken = h.spoken.size();
+        h.controller->submit_voice_text("Can you explain that axis?");
+        h.controller->set_muted(true);
+        REQUIRE(h.pump_until([&] { return !h.controller->chat_in_progress(); }));
+        CHECK(h.has("voice.state"));
+        CHECK(h.spoken.size() == spoken);
+        CHECK_FALSE(h.has("chat.started"));
+        CHECK(h.of_type("app.state").back()["busy"] == false);
+        CHECK(h.of_type("lesson.state").back()["axis_locked"] == false);
+        h.ui("lesson.axis_select", {{"axis","world_y"}}, ViewId::Panel);
+        CHECK(h.of_type("lesson.state").back()["selected_axis"] == "world_y");
+    }
+    SECTION("a cancelled or failed voice explanation keeps the cube ready for a retry") {
+        const bool cancel = GENERATE(false, true);
+        if (cancel) script_reply(h.transport, {"This answer should not play."});
+        else h.transport.outcome = HttpOutcome::ConnectFailed;
+        const auto spoken = h.spoken.size();
+        h.controller->submit_voice_text("Why did that one move?");
+        if (cancel) h.ui("voice.cancel");
+        REQUIRE(h.pump_until([&] { return !h.controller->chat_in_progress(); }));
+        CHECK(h.spoken.size() == spoken);
+        CHECK(h.of_type("lesson.state").back()["axis_locked"] == false);
+        CHECK(h.of_type("lesson.state").back()["selected_axis"] == "local_x");
+        CHECK(h.of_type("lesson.state").back()["prepared"] == true);
+    }
 }
 
 TEST_CASE("illustrated voice replies do not leave longer explanations in chat", "[controller][drawing][voice]") {
@@ -534,6 +732,34 @@ TEST_CASE("an unsuccessful or cancelled drawing clears the previous model scene"
     }
     REQUIRE(h.wait_for_reply());
     CHECK(visible.empty());
+}
+
+TEST_CASE("a disconnected clock is repaired before the panel shows any geometry", "[controller][drawing]") {
+    Harness h("dial-repair");
+    std::vector<overlay::Drawing> revealed;
+    h.make_controller([&](auto& deps) {
+        deps.draw_lesson = [&](const auto& shapes, const auto&) {
+            if (!shapes.empty()) revealed.push_back(shapes);
+        };
+    });
+    h.ui("settings.set_provider", {{"provider","local"},{"base_url","http://127.0.0.1:9931/v1"},{"model","fixture"}});
+    const std::string detached = R"({"steps":[{"say":"Face.","draw":[["circle",200,160,100]]},{"say":"Hands.","draw":[["line",200,160,140,160],["line",200,160,200,75]]}]})";
+    const std::string together = R"({"steps":[{"say":"The short hand points to nine.","draw":[["dial",12,9,0]]}]})";
+    h.transport.on_request = [&](int call) { script_openai_reply(h.transport, {call == 1 ? detached : together}); };
+    h.ui("chat.send", {{"request_id","dial"},{"text","Draw an analog clock at nine and explain its hands."}});
+    REQUIRE(h.wait_for_reply());
+    REQUIRE(h.transport.calls == 2);
+    REQUIRE(revealed.size() == 1);
+    const auto& face = std::get<overlay::Circle>(revealed.front().front());
+    int hands = 0;
+    for (const auto& shape : revealed.front()) {
+        if (const auto* hand = std::get_if<overlay::Line>(&shape)) {
+            CHECK(hand->x1 == face.x);
+            CHECK(hand->y1 == face.y);
+            ++hands;
+        }
+    }
+    CHECK(hands == 2);
 }
 
 TEST_CASE("a hand-placed range uses one bounded sequence repair", "[controller][drawing]") {
@@ -1509,7 +1735,7 @@ TEST_CASE("spoken pointing selects a native control while the same app keeps foc
     pointed_window = nullptr;
     pointed_label.clear();
     script_openai_reply(h.transport, {R"({"action":"point","element_id":999})"});
-    h.controller->submit_voice_text("Where is Display?", fixture.window);
+    h.controller->submit_voice_text("Point at Display.", fixture.window);
     REQUIRE(pump_desktop());
     CHECK(pointed_window == nullptr);
     CHECK(h.spoken.back() == "The model didn't return a usable target.");
@@ -1544,7 +1770,10 @@ TEST_CASE("spoken pointing selects a native control while the same app keeps foc
     h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "sk-ant-test";
     h.ui("settings.set_provider",
          {{"provider","anthropic"},{"base_url","https://api.anthropic.com"},{"model","claude-sonnet-4-6"}});
-    script_reply(h.transport, {R"({"action":"point","element_id":1,"cue":"Click Display"})"});
+    h.transport.on_request = [&](int call) {
+        script_reply(h.transport, {call == 5 ? R"({"intent":"pointing"})"
+                                              : R"({"action":"point","element_id":1,"cue":"Click Display"})"});
+    };
     h.ui("chat.send", {{"request_id","typed-natural"},{"text","Where is Display?"}});
     REQUIRE(pump_desktop());
     CHECK(pointed_window == fixture.window);
@@ -1595,18 +1824,25 @@ TEST_CASE("pointing rejects obscured targets and mid-flight policy changes", "[.
          {{"provider","local"},{"base_url","http://127.0.0.1:9931/v1"},{"model","fixture"}});
     h.transport.block_after_first_chunk = true;
     script_openai_reply(h.transport, {R"({"action":"point","element_id":1})"});
-    h.controller->submit_voice_text("Where is Display?", fixture.window);
-    REQUIRE(h.pump_until([&] { return h.transport.calls == 1; }));
+    h.controller->submit_voice_text("Point at Display.", fixture.window);
+    const auto pump_desktop_until = [&](const std::function<bool()>& done) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (std::chrono::steady_clock::now() < deadline) {
+            MSG message{};
+            while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+            h.pump();
+            if (done()) return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        return false;
+    };
+    REQUIRE(pump_desktop_until([&] { return h.transport.calls == 1; }));
     // Changing capture exclusions mid-flight invalidates and cancels the observation.
     h.ui("settings.set_capture", {{"exclusions", {"Buddy guard test"}}, {"send_preview", false}});
-    REQUIRE(h.pump_until([&] {
-        MSG message{};
-        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
-            TranslateMessage(&message);
-            DispatchMessageW(&message);
-        }
-        return !h.controller->chat_in_progress();
-    }));
+    REQUIRE(pump_desktop_until([&] { return !h.controller->chat_in_progress(); }));
     CHECK(point_calls == 0);
 }
 
@@ -1718,10 +1954,13 @@ TEST_CASE("point me to is treated as pointing, even without a foreground anchor"
 
 TEST_CASE("a repeated locator opening never falls back to chat", "[controller][voice][pointing]") {
     Harness h("repeated-locator");
+    h.ui("settings.set_provider", {{"provider","local"},{"base_url","http://127.0.0.1:9931/v1"},{"model","fixture"}});
+    script_openai_reply(h.transport, {R"({"intent":"pointing"})"});
     h.controller->submit_voice_text("Where, where is Obsidian?");
-    CHECK(h.captions == std::vector<std::string>{"Keep the target app open"});
+    REQUIRE(h.pump_until([&] { return !h.controller->chat_in_progress(); }));
+    CHECK(h.captions.back() == "Keep the target app open");
     CHECK_FALSE(h.has("chat.started"));
-    CHECK(h.transport.calls == 0);
+    CHECK(h.transport.calls == 1);
 }
 
 TEST_CASE("explicit taskbar speech does not fall back to normal chat after losing focus", "[controller][voice][pointing]") {
@@ -1743,6 +1982,7 @@ TEST_CASE("taskbar pointing resolves a visible app without changing desktop focu
     HWND pointed_bar = nullptr;
     POINT pointed_at{};
     std::string pointed_label;
+    bool candidate_missing = false;
     OverlayWindow overlay(GetModuleHandleW(nullptr), theme::builtin_theme());
     REQUIRE(overlay.create());
     overlay.set_palette("#ff0000", "#ffffff", "#ffffff");
@@ -1773,12 +2013,17 @@ TEST_CASE("taskbar pointing resolves a visible app without changing desktop focu
                 }
             }
         }
-        REQUIRE(matched_id > 0);
+        if (matched_id <= 0) {
+            candidate_missing = true;
+            script_openai_reply(h.transport, {R"({"action":"none","message":"No matching taskbar control was exposed."})"});
+            return;
+        }
         script_openai_reply(h.transport, {json{{"action","point"},{"element_id",matched_id},{"cue","Open " + label}}.dump()});
     };
     h.controller->submit_voice_text("Point at " + label + " on the taskbar.", foreground);
     REQUIRE(h.controller->chat_in_progress());
     REQUIRE(h.pump_until([&] {return !h.controller->chat_in_progress();}));
+    CHECK_FALSE(candidate_missing);
     INFO(h.all_text_sent());
     REQUIRE(pointed_bar);
     CHECK(IsWindowVisible(overlay.hwnd()));
@@ -1849,13 +2094,167 @@ TEST_CASE("voice makes one model request even if its drawing is invalid", "[cont
 }
 
 TEST_CASE("spoken locator variants do not ask the lesson model", "[controller][voice][pointing]") {
-    for (const auto* wording : {"Find me to Obsidian.", "Where can I find Obsidian?",
-                                "Show me where to find Obsidian on the taskbar."}) {
+    for (const auto* wording : {"Find me to Obsidian.", "Point to Obsidian on the taskbar.",
+                                "Where do I click to open settings?"}) {
         Harness h("voice-locator-variant");
         h.controller->submit_voice_text(wording);
         CHECK(h.captions == std::vector<std::string>{"Keep the target app open"});
         CHECK_FALSE(h.has("chat.started"));
         CHECK(h.transport.calls == 0);
+    }
+}
+
+TEST_CASE("indirect requests use text-only intent routing for chat and voice", "[controller][pointing]") {
+    struct ProviderCase {
+        std::string id;
+        std::string url;
+        std::string model;
+        bool cloud;
+    };
+    const std::array providers{
+        ProviderCase{"local", "http://127.0.0.1:9931/v1", "fixture", false},
+        ProviderCase{"anthropic", "https://api.anthropic.com", "claude-sonnet-4-6", true},
+    };
+    const std::array utterances{
+        std::pair{"I'd like to get back to my notes in Obsidian.", true},
+        std::pair{"Could you return me to my notes in Obsidian?", true},
+        std::pair{"I'd like to know what Obsidian is used for.", false},
+        std::pair{"Where is Paris?", false},
+        std::pair{"How do I find the mean?", false},
+        std::pair{"Where can I find Obsidian?", true},
+        std::pair{"Show me where to find Obsidian on the taskbar.", true},
+    };
+
+    for (const auto& provider : providers) {
+        for (const auto& [utterance, expects_pointing] : utterances) {
+            for (const bool spoken : {false, true}) {
+                const std::string name = provider.id + (spoken ? "-voice-intent" : "-typed-intent");
+                Harness h(name);
+                if (provider.cloud)
+                    h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "sk-ant-test";
+                unsigned capture_calls = 0;
+                h.make_controller([&](AppController::Deps& deps) {
+                    deps.capture_foreground_window = [&](ViewId) {
+                        ++capture_calls;
+                        return static_cast<HWND>(nullptr);
+                    };
+                    deps.point_companion = [](HWND, const RECT&, POINT, std::string) { return true; };
+                });
+                h.ui("settings.set_provider",
+                     {{"provider", provider.id}, {"base_url", provider.url}, {"model", provider.model}});
+
+                std::vector<std::string> request_bodies;
+                h.transport.on_request = [&](int call) {
+                    request_bodies.push_back(h.transport.last_request.body);
+                    const std::string output = call == 1
+                        ? (expects_pointing ? R"({"intent":"pointing"})" : R"({"intent":"chat"})")
+                        : "A normal chat reply.";
+                    if (provider.cloud) {
+                        script_reply(h.transport, {output});
+                    } else {
+                        script_openai_reply(h.transport, {output});
+                    }
+                };
+
+                if (spoken) {
+                    h.controller->submit_voice_text(utterance);
+                } else {
+                    h.ui("chat.send", {{"request_id", "indirect-point"}, {"text", utterance}});
+                }
+                REQUIRE(h.pump_until([&] { return !h.controller->chat_in_progress(); }));
+                REQUIRE_FALSE(request_bodies.empty());
+                CHECK(request_bodies[0].find(utterance) != std::string::npos);
+                CHECK(request_bodies[0].find("\"controls\"") == std::string::npos);
+
+                if (expects_pointing) {
+                    CHECK(h.transport.calls == 1);
+                    CHECK(capture_calls == (spoken ? 0u : 1u));
+                    CHECK_FALSE(h.has("chat.done"));
+                    CHECK(h.of_type("chat.started").size() == (spoken ? 0u : 1u));
+                    if (spoken) {
+                        const auto states = h.of_type("voice.state");
+                        REQUIRE_FALSE(states.empty());
+                        CHECK(states.back()["state"] == "error");
+                    } else {
+                        const auto errors = h.of_type("chat.error");
+                        REQUIRE(errors.size() == 1);
+                        CHECK(errors[0]["code"] == "point_window");
+                    }
+                } else {
+                    CHECK(h.transport.calls == 2);
+                    CHECK(capture_calls == 0);
+                    const auto starts = h.of_type("chat.started");
+                    const auto deltas = h.of_type("chat.delta");
+                    const auto done = h.of_type("chat.done");
+                    REQUIRE(starts.size() == 1);
+                    REQUIRE_FALSE(deltas.empty());
+                    REQUIRE(done.size() == 1);
+                    CHECK(h.of_type("chat.error").empty());
+                    std::size_t started_at = h.sent.size();
+                    std::size_t delta_at = h.sent.size();
+                    std::size_t done_at = h.sent.size();
+                    for (std::size_t i = 0; i < h.sent.size(); ++i) {
+                        const std::string type = h.sent[i]["type"];
+                        if (type == "chat.started") started_at = i;
+                        if (type == "chat.delta" && delta_at == h.sent.size()) delta_at = i;
+                        if (type == "chat.done") done_at = i;
+                    }
+                    CHECK(started_at < delta_at);
+                    CHECK(delta_at < done_at);
+                    REQUIRE(request_bodies.size() == 2);
+                    CHECK(request_bodies[1].find(utterance) != std::string::npos);
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("indirect intent errors are surfaced and cancellation stops before control discovery", "[controller][pointing]") {
+    SECTION("malformed intent is not silently treated as chat") {
+        Harness h("intent-malformed");
+        unsigned capture_calls = 0;
+        h.make_controller([&](AppController::Deps& deps) {
+            deps.capture_foreground_window = [&](ViewId) {
+                ++capture_calls;
+                return static_cast<HWND>(nullptr);
+            };
+            deps.point_companion = [](HWND, const RECT&, POINT, std::string) { return true; };
+        });
+        h.ui("settings.set_provider",
+             {{"provider", "local"}, {"base_url", "http://127.0.0.1:9931/v1"}, {"model", "fixture"}});
+        script_openai_reply(h.transport, {"not JSON"});
+        h.ui("chat.send", {{"request_id", "intent-invalid"}, {"text", "I'd like to return to my notes."}});
+        REQUIRE(h.wait_for_reply());
+        const auto errors = h.of_type("chat.error");
+        REQUIRE(errors.size() == 1);
+        CHECK(errors[0]["code"] == "point_intent");
+        CHECK(capture_calls == 0);
+        CHECK(h.transport.calls == 1);
+        CHECK_FALSE(h.has("chat.done"));
+    }
+
+    SECTION("cancelling the text-only preflight never starts control discovery") {
+        Harness h("intent-cancel");
+        unsigned capture_calls = 0;
+        h.make_controller([&](AppController::Deps& deps) {
+            deps.capture_foreground_window = [&](ViewId) {
+                ++capture_calls;
+                return static_cast<HWND>(nullptr);
+            };
+            deps.point_companion = [](HWND, const RECT&, POINT, std::string) { return true; };
+        });
+        h.ui("settings.set_provider",
+             {{"provider", "local"}, {"base_url", "http://127.0.0.1:9931/v1"}, {"model", "fixture"}});
+        script_openai_reply(h.transport, {R"({"intent":"pointing"})"});
+        h.transport.block_after_first_chunk = true;
+        h.ui("chat.send", {{"request_id", "intent-cancel"}, {"text", "I'd like to return to my notes."}});
+        REQUIRE(h.pump_until([&] { return h.transport.calls == 1; }));
+        h.ui("chat.cancel", {{"request_id", "intent-cancel"}});
+        REQUIRE(h.pump_until([&] { return !h.controller->chat_in_progress(); }));
+        const auto done = h.of_type("chat.done");
+        REQUIRE(done.size() == 1);
+        CHECK(done[0]["stop_reason"] == "cancelled");
+        CHECK(capture_calls == 0);
     }
 }
 
@@ -1873,7 +2272,7 @@ TEST_CASE("controller: a spoken question that cannot be sent says why", "[contro
         CHECK(states[0]["error"].get<std::string>().find("API key") != std::string::npos);
         CHECK(h.transport.calls == 0);
     }
-    SECTION("a reply is still running") {
+    SECTION("cancel voice drops a waiting question without cancelling the typed reply") {
         Harness h("voice-busy");
         h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "k";
         h.transport.chunks = {
@@ -1886,15 +2285,102 @@ TEST_CASE("controller: a spoken question that cannot be sent says why", "[contro
         REQUIRE(h.pump_until([&] { return h.has("chat.delta"); }));
 
         h.controller->submit_voice_text("impatient");
-        const auto states = h.of_type("voice.state");
-        REQUIRE(states.size() == 1);
-        CHECK(states[0]["state"] == "error");
-        CHECK(states[0]["error"].get<std::string>().find("already in progress") != std::string::npos);
+        CHECK_FALSE(h.has("voice.state"));
+        CHECK(h.captions.back() == "Question queued");
+        h.ui("voice.cancel");
+        CHECK(h.controller->chat_in_progress());
         CHECK(h.of_type("chat.started").size() == 1);   // only the typed one
 
         h.ui("chat.cancel", {{"request_id", "r1"}});
         REQUIRE(h.pump_until([&] { return h.has("chat.done"); }));
+        CHECK_FALSE(h.controller->chat_in_progress());
+        CHECK(h.transport.calls == 1);
     }
+}
+
+TEST_CASE("a new voice question lets generation finish but replaces older speech", "[controller][voice]") {
+    Harness h("voice-wait");
+    int stops = 0;
+    h.make_controller([&](auto& deps) { deps.stop_speech = [&] { ++stops; }; });
+    h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "k";
+    h.transport.on_request = [&](int call) {
+        script_reply(h.transport, {call == 1 ? "Earlier answer." : "New answer."});
+    };
+    h.ui("chat.send", {{"request_id","first"},{"text","First question"}});
+    h.controller->submit_voice_text("Next question");
+    CHECK(h.of_type("chat.started").size() == 1);
+    REQUIRE(h.pump_until([&] { return !h.controller->chat_in_progress(); }));
+    CHECK(h.transport.calls == 2);
+    CHECK(h.of_type("chat.done").size() == 2);
+    const auto body = h.last_request_body().dump();
+    CHECK(body.find("Earlier answer.") != std::string::npos);
+    CHECK(body.find("Next question") != std::string::npos);
+    CHECK(h.spoken == std::vector<std::string>{"New answer."});
+    const auto before = stops;
+    h.ui("chat.send", {{"request_id","third"},{"text","Another question"}});
+    CHECK(stops > before);
+    REQUIRE(h.pump_until([&] { return !h.controller->chat_in_progress(); }));
+}
+
+TEST_CASE("queued spoken questions are answered in order and only the final lesson narrates", "[controller][voice][drawing]") {
+    Harness h("queued-lessons");
+    std::vector<std::string> narration;
+    h.make_controller([&](auto& deps) {
+        deps.narrate_lesson = [&](std::string text, auto, auto) { narration.push_back(std::move(text)); };
+    });
+    h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "k";
+    h.transport.on_request = [&](int call) {
+        if (call == 1) script_reply(h.transport, {"Initial answer."});
+        else if (call == 2) script_reply(h.transport, {R"({"steps":[{"say":"First circle.","draw":[["circle",80,80,25]]}]})"});
+        else script_reply(h.transport, {R"({"steps":[{"say":"Second circle.","draw":[["circle",120,80,30]]}]})"});
+    };
+    h.controller->submit_voice_text("Initial question");
+    h.controller->submit_voice_text("Draw a circle.");
+    h.controller->submit_voice_text("Draw a second circle.");
+    REQUIRE(h.pump_until([&] { return !h.controller->chat_in_progress(); }));
+    REQUIRE(h.transport.calls == 3);
+    CHECK(h.last_request_body()["messages"].back()["content"].dump().find("second circle") != std::string::npos);
+    CHECK(h.spoken.empty());
+    CHECK(narration == std::vector<std::string>{"Second circle."});
+}
+
+TEST_CASE("queued transcripts cannot follow a provider change", "[controller][voice]") {
+    Harness h("voice-provider-switch");
+    h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "k";
+    script_reply(h.transport, {"Old reply."});
+    h.ui("chat.send", {{"request_id","original"},{"text","First question"}});
+    h.controller->submit_voice_text("Keep this with the chosen provider");
+    h.ui("settings.set_provider", {{"provider","local"},{"base_url","http://127.0.0.1:9931/v1"},{"model","fixture"}});
+    REQUIRE(h.pump_until([&] { return !h.controller->chat_in_progress(); }));
+    CHECK(h.transport.calls == 1);
+    REQUIRE(h.has("voice.state"));
+    CHECK(h.of_type("voice.state").back()["state"] == "error");
+}
+
+TEST_CASE("cancel voice stops pending routing and completed but undelivered speech", "[controller][voice]") {
+    Harness h("voice-routing-cancel");
+    h.credentials.entries["apikey/anthropic/https://api.anthropic.com"] = "k";
+    SECTION("cancel during the intent check") {
+        script_reply(h.transport, {R"({"intent":"chat"})"});
+        h.controller->submit_voice_text("Where is Paris?");
+    }
+    SECTION("cancel after the provider has returned its answer") {
+        script_reply(h.transport, {"Four."});
+        h.controller->submit_voice_text("What is two plus two?");
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        while (std::chrono::steady_clock::now() < deadline) {
+            { std::lock_guard lock(h.mutex); if (h.tasks.size() >= 2) break; }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        { std::lock_guard lock(h.mutex); REQUIRE(h.tasks.size() >= 2); }
+    }
+    REQUIRE(h.controller->chat_in_progress());
+    h.ui("voice.cancel");
+    REQUIRE(h.pump_until([&] { return !h.controller->chat_in_progress(); }));
+    CHECK(h.voice_cancels == 1);
+    CHECK(h.transport.calls == 1);
+    CHECK(h.spoken.empty());
+    if (h.has("chat.done")) CHECK(h.of_type("chat.done").back()["stop_reason"] == "cancelled");
 }
 
 TEST_CASE("controller: a finished reply is read aloud, unless muted", "[controller][voice]") {
