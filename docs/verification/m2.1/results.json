@@ -1,0 +1,404 @@
+{
+  "debugExeSHA256": "93e1798c2538307a8f0a9bbb64dada9a30edac314757b837fedc1bf46a068155",
+  "profile": "Fresh muted Debug profile per question. Text-only inference with cached GGUF, single CUDA slot and a temporary loopback server.",
+  "cases": [
+    {
+      "id": "search",
+      "prompt": "Draw one binary search step looking for 10 in [2, 4, 6, 8, 10, 12, 14]. Show the midpoint and which values remain after comparing it with 10.",
+      "expected": "The diagram shows seven sorted values. The middle value is 8. The next interval keeps 10, 12 and 14 and excludes 8.",
+      "passed": true,
+      "model": "google/gemma-4-12B-it-qat-q4_0-gguf:Q4_0",
+      "calls": 1,
+      "firstContentMs": 21543,
+      "firstSceneMs": 30925,
+      "serverGeneratedTokens": 1506,
+      "serverTokensPerSecond": 49.7505892221778,
+      "steps": [
+        {
+          "draw": [
+            [
+              "box",
+              100,
+              140,
+              60,
+              40
+            ],
+            [
+              "text",
+              120,
+              150,
+              "2"
+            ],
+            [
+              "box",
+              160,
+              140,
+              60,
+              40
+            ],
+            [
+              "text",
+              180,
+              150,
+              "4"
+            ],
+            [
+              "box",
+              220,
+              140,
+              60,
+              40
+            ],
+            [
+              "text",
+              240,
+              150,
+              "6"
+            ],
+            [
+              "box",
+              280,
+              140,
+              60,
+              40
+            ],
+            [
+              "text",
+              300,
+              150,
+              "8"
+            ],
+            [
+              "box",
+              340,
+              140,
+              60,
+              40
+            ],
+            [
+              "text",
+              360,
+              150,
+              "10"
+            ],
+            [
+              "box",
+              400,
+              140,
+              60,
+              40
+            ],
+            [
+              "text",
+              420,
+              150,
+              "12"
+            ],
+            [
+              "box",
+              460,
+              140,
+              60,
+              40
+            ],
+            [
+              "text",
+              480,
+              150,
+              "14"
+            ],
+            [
+              "box",
+              270,
+              130,
+              80,
+              60
+            ],
+            [
+              "text",
+              290,
+              165,
+              "Midpoint"
+            ],
+            [
+              "box",
+              340,
+              130,
+              180,
+              60
+            ],
+            [
+              "text",
+              420,
+              165,
+              "Remaining"
+            ],
+            [
+              "arrow",
+              320,
+              170,
+              340,
+              170
+            ],
+            [
+              "text",
+              50,
+              50,
+              "Target: 10"
+            ],
+            [
+              "text",
+              50,
+              80,
+              "Step 1: Midpoint is 8. Since 8 < 10, search the right half."
+            ]
+          ],
+          "say": "In the first step of binary search, we find the midpoint of the array, which is 8. Since 8 is less than our target of 10, we narrow our search to the right half of the list."
+        }
+      ]
+    },
+    {
+      "id": "cycle",
+      "prompt": "Draw the water cycle in one step. Label evaporation, condensation and precipitation and show how water returns to the starting body of water.",
+      "expected": "Arrows show evaporation leading to condensation, precipitation returning water, and a closed route back to evaporation.",
+      "passed": true,
+      "model": "google/gemma-4-12B-it-qat-q4_0-gguf:Q4_0",
+      "calls": 1,
+      "firstContentMs": 20818,
+      "firstSceneMs": 22294,
+      "serverGeneratedTokens": 1089,
+      "serverTokensPerSecond": 50.34037589639877,
+      "steps": [
+        {
+          "draw": [
+            [
+              "cycle",
+              [
+                "Evaporation",
+                "Condensation",
+                "Precipitation"
+              ]
+            ]
+          ],
+          "say": "The water cycle is a continuous process where water evaporates from bodies of water, condenses into clouds, and falls back to Earth as precipitation."
+        }
+      ]
+    },
+    {
+      "id": "prism",
+      "prompt": "Draw a rotatable 3D triangular prism, tilted so I can see both triangular ends. Explain how the ends connect.",
+      "expected": "Two distinct triangular ends and three connecting edges, six vertices, nine edges. Rotating changes projection and preserves connectivity.",
+      "passed": true,
+      "model": "google/gemma-4-12B-it-qat-q4_0-gguf:Q4_0",
+      "calls": 1,
+      "firstContentMs": 21724,
+      "firstSceneMs": 25710,
+      "serverGeneratedTokens": 1210,
+      "serverTokensPerSecond": 48.55119850380386,
+      "steps": [
+        {
+          "draw": [
+            [
+              "mesh",
+              288,
+              176,
+              100,
+              45,
+              30,
+              true,
+              [
+                [
+                  1,
+                  0,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  -1
+                ],
+                [
+                  -1,
+                  0,
+                  -1
+                ],
+                [
+                  0,
+                  1,
+                  -1
+                ]
+              ],
+              [
+                [
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  2
+                ],
+                [
+                  2,
+                  0
+                ],
+                [
+                  3,
+                  4
+                ],
+                [
+                  4,
+                  5
+                ],
+                [
+                  5,
+                  3
+                ],
+                [
+                  0,
+                  3
+                ],
+                [
+                  1,
+                  4
+                ],
+                [
+                  2,
+                  5
+                ]
+              ]
+            ]
+          ],
+          "say": "The two triangular ends of the prism are connected by three rectangular faces, where each vertex of one triangle meets its corresponding vertex on the other."
+        }
+      ],
+      "rotationVerified": true
+    },
+    {
+      "id": "clock",
+      "prompt": "Draw an analog clock showing exactly three o'clock. Explain how I can tell which hand is which.",
+      "expected": "A common centre with a longer minute hand pointing up to 12 and a shorter hour hand pointing right to 3.",
+      "passed": true,
+      "model": "google/gemma-4-12B-it-qat-q4_0-gguf:Q4_0",
+      "calls": 1,
+      "firstContentMs": 18522,
+      "firstSceneMs": 21680,
+      "serverGeneratedTokens": 1180,
+      "serverTokensPerSecond": 56.14305498028898,
+      "steps": [
+        {
+          "draw": [
+            [
+              "circle",
+              288,
+              176,
+              120
+            ],
+            [
+              "line",
+              288,
+              176,
+              288,
+              60
+            ],
+            [
+              "line",
+              288,
+              176,
+              370,
+              176
+            ],
+            [
+              "text",
+              275,
+              35,
+              "12"
+            ],
+            [
+              "text",
+              405,
+              165,
+              "3"
+            ],
+            [
+              "text",
+              275,
+              315,
+              "6"
+            ],
+            [
+              "text",
+              145,
+              165,
+              "9"
+            ]
+          ],
+          "say": "At three o'clock, the longer minute hand points straight up to the 12, while the shorter hour hand points horizontally to the right at the 3."
+        }
+      ]
+    },
+    {
+      "id": "sets",
+      "prompt": "Draw a Venn diagram for sets A and B that partly overlap. Put an X only in their intersection and explain what X means.",
+      "expected": "Two distinct partially intersecting circles labelled A and B. The X is visibly inside both, with a caption explaining membership in both.",
+      "passed": false,
+      "model": "google/gemma-4-12B-it-qat-q4_0-gguf:Q4_0",
+      "calls": 1,
+      "firstContentMs": 19260,
+      "firstSceneMs": 21859,
+      "serverGeneratedTokens": 1152,
+      "serverTokensPerSecond": 54.42571625022798,
+      "steps": [
+        {
+          "draw": [
+            [
+              "circle",
+              200,
+              176,
+              90
+            ],
+            [
+              "circle",
+              380,
+              176,
+              90
+            ],
+            [
+              "text",
+              120,
+              250,
+              "Set A"
+            ],
+            [
+              "text",
+              430,
+              250,
+              "Set B"
+            ],
+            [
+              "text",
+              280,
+              160,
+              "X"
+            ]
+          ],
+          "say": "The 'X' represents the intersection of sets A and B, which contains the elements common to both sets."
+        }
+      ]
+    }
+  ],
+  "controls": {
+    "plainCleared": true,
+    "cancelCleared": true,
+    "cancelCalls": 1
+  }
+}

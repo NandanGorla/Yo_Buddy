@@ -1,0 +1,1744 @@
+{
+  "date": "2026-12-15",
+  "endpoint": "offline OpenAI-compatible llama-server b12019-1052f7e1d, loopback, Vulkan0",
+  "snapshot": "29d097773436b69ff9feafd636ab4cf873786537",
+  "runs": [
+    {
+      "name": "before",
+      "exeSha256": "E6CCA6DEA290B49E3EE2A4D569EC288CB128F36A70854E2813D3FC96AADA0BD6",
+      "cases": [
+        {
+          "id": "search",
+          "prompt": "Draw one binary search step looking for 10 in [2, 4, 6, 8, 10, 12, 14]. Show the midpoint and which values remain after comparing it with 10.",
+          "expected": "The diagram shows seven sorted values. The middle value is 8. The next interval keeps 10, 12 and 14 and excludes 8.",
+          "firstGeometryMs": 35294,
+          "calls": 1,
+          "repairs": 0,
+          "attempts": [
+            {
+              "structured": true,
+              "firstContentMs": 31473,
+              "tokensPerSecond": 51.49,
+              "response": {
+                "steps": [
+                  {
+                    "draw": [
+                      [
+                        "sequence",
+                        [
+                          "2",
+                          "4",
+                          "6",
+                          "8",
+                          "10",
+                          "12",
+                          "14"
+                        ],
+                        3,
+                        "Midpoint",
+                        0,
+                        0,
+                        "Full List"
+                      ]
+                    ],
+                    "say": "To perform a binary search for the value 10 in the sorted list [2, 4, 6, 8, 10, 12, 14], we first identify the midpoint. The midpoint of this seven-element list is the fourth element, which is 8."
+                  }
+                ]
+              }
+            }
+          ],
+          "measured": {
+            "items": [
+              "2",
+              "4",
+              "6",
+              "8",
+              "10",
+              "12",
+              "14"
+            ],
+            "labels": [
+              "Midpoint",
+              "Full List"
+            ],
+            "cellEdges": [
+              155,
+              193,
+              231,
+              269,
+              307,
+              345,
+              383,
+              421
+            ],
+            "arrowX": 288,
+            "bracketX": [
+              155,
+              193
+            ],
+            "focus": "8",
+            "selected": [
+              "2"
+            ]
+          },
+          "captures": [
+            "before/search-1.png"
+          ],
+          "pass": false
+        },
+        {
+          "id": "cycle",
+          "prompt": "Draw the water cycle in one step. Label evaporation, condensation and precipitation and show how water returns to the starting body of water.",
+          "expected": "Arrows show evaporation leading to condensation, precipitation returning water, and a closed route back to evaporation.",
+          "firstGeometryMs": 25259,
+          "calls": 1,
+          "repairs": 0,
+          "attempts": [
+            {
+              "structured": true,
+              "firstContentMs": 20503,
+              "tokensPerSecond": 52.37,
+              "response": {
+                "steps": [
+                  {
+                    "draw": [
+                      [
+                        "box",
+                        200,
+                        300,
+                        176,
+                        40
+                      ],
+                      [
+                        "circle",
+                        288,
+                        100,
+                        40
+                      ],
+                      [
+                        "arrow",
+                        288,
+                        280,
+                        288,
+                        180
+                      ],
+                      [
+                        "arrow",
+                        288,
+                        140,
+                        288,
+                        260
+                      ],
+                      [
+                        "text",
+                        230,
+                        210,
+                        "Evaporation"
+                      ],
+                      [
+                        "text",
+                        230,
+                        80,
+                        "Condensation"
+                      ],
+                      [
+                        "text",
+                        340,
+                        210,
+                        "Precipitation"
+                      ],
+                      [
+                        "text",
+                        230,
+                        315,
+                        "Body of Water"
+                      ]
+                    ],
+                    "say": "This diagram illustrates the water cycle, a continuous process where water moves between the Earth's surface and the atmosphere. At the bottom, we see the body of water where the cycle begins. Water evaporates from the surface into the air, shown by the upward arrow labeled 'Evaporation.' Once in the atmosphere, water vapor cools and undergoes 'Condensation' to form clouds. Finally, the water falls back to the Earth as 'Precipitation,' completing the cycle as it returns to the original body of water."
+                  }
+                ]
+              }
+            }
+          ],
+          "measured": {
+            "labels": [
+              "Evaporation",
+              "Condensation",
+              "Precipitation",
+              "Body of Water"
+            ],
+            "stageBoxes": [
+              {
+                "x": 200,
+                "y": 300,
+                "width": 176,
+                "height": 40
+              }
+            ],
+            "arrows": [
+              [
+                288,
+                280,
+                288,
+                180
+              ],
+              [
+                288,
+                140,
+                288,
+                260
+              ]
+            ],
+            "connectors": []
+          },
+          "captures": [
+            "before/cycle-1.png"
+          ],
+          "pass": false
+        },
+        {
+          "id": "prism",
+          "prompt": "Draw a rotatable 3D triangular prism, tilted so I can see both triangular ends. Explain how the ends connect.",
+          "expected": "Two distinct triangular ends and three connecting edges, six vertices, nine edges. Rotating changes projection and preserves connectivity.",
+          "firstGeometryMs": 25975,
+          "calls": 1,
+          "repairs": 0,
+          "attempts": [
+            {
+              "structured": true,
+              "firstContentMs": 21339,
+              "tokensPerSecond": 51.19,
+              "response": {
+                "steps": [
+                  {
+                    "draw": [
+                      [
+                        "mesh",
+                        288,
+                        176,
+                        2,
+                        45,
+                        45,
+                        true,
+                        [
+                          [
+                            -1,
+                            -1,
+                            -1
+                          ],
+                          [
+                            1,
+                            -1,
+                            -1
+                          ],
+                          [
+                            0,
+                            1,
+                            -1
+                          ],
+                          [
+                            -1,
+                            -1,
+                            1
+                          ],
+                          [
+                            1,
+                            -1,
+                            1
+                          ],
+                          [
+                            0,
+                            1,
+                            1
+                          ]
+                        ],
+                        [
+                          [
+                            0,
+                            1
+                          ],
+                          [
+                            1,
+                            2
+                          ],
+                          [
+                            2,
+                            0
+                          ],
+                          [
+                            3,
+                            4
+                          ],
+                          [
+                            4,
+                            5
+                          ],
+                          [
+                            5,
+                            3
+                          ],
+                          [
+                            0,
+                            3
+                          ],
+                          [
+                            1,
+                            4
+                          ],
+                          [
+                            2,
+                            5
+                          ]
+                        ]
+                      ]
+                    ],
+                    "say": "Here is a rotatable 3D triangular prism. I've tilted it so you can see the triangular faces at both ends. This shape consists of two congruent triangular bases that are parallel to each other. They are connected by three rectangular sides, where each vertex of the bottom triangle corresponds to a vertex on the top triangle, joined by an edge of the same length."
+                  }
+                ]
+              }
+            }
+          ],
+          "measured": {
+            "before": {
+              "vertices": [
+                [
+                  285.17,
+                  177.41
+                ],
+                [
+                  288,
+                  175.41
+                ],
+                [
+                  286.59,
+                  173.59
+                ],
+                [
+                  288,
+                  179.41
+                ],
+                [
+                  290.83,
+                  177.41
+                ],
+                [
+                  289.41,
+                  175.59
+                ]
+              ],
+              "edges": [
+                [
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  2
+                ],
+                [
+                  2,
+                  0
+                ],
+                [
+                  3,
+                  4
+                ],
+                [
+                  4,
+                  5
+                ],
+                [
+                  5,
+                  3
+                ],
+                [
+                  0,
+                  3
+                ],
+                [
+                  1,
+                  4
+                ],
+                [
+                  2,
+                  5
+                ]
+              ],
+              "degree": [
+                3,
+                3,
+                3,
+                3,
+                3,
+                3
+              ],
+              "width": 5.66,
+              "height": 5.82
+            },
+            "turned": {
+              "vertices": [
+                [
+                  285.27,
+                  177.93
+                ],
+                [
+                  287.27,
+                  175.48
+                ],
+                [
+                  286.27,
+                  173.88
+                ],
+                [
+                  288.73,
+                  179.35
+                ],
+                [
+                  290.73,
+                  176.9
+                ],
+                [
+                  289.73,
+                  175.29
+                ]
+              ],
+              "edges": [
+                [
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  2
+                ],
+                [
+                  2,
+                  0
+                ],
+                [
+                  3,
+                  4
+                ],
+                [
+                  4,
+                  5
+                ],
+                [
+                  5,
+                  3
+                ],
+                [
+                  0,
+                  3
+                ],
+                [
+                  1,
+                  4
+                ],
+                [
+                  2,
+                  5
+                ]
+              ],
+              "degree": [
+                3,
+                3,
+                3,
+                3,
+                3,
+                3
+              ],
+              "width": 5.46,
+              "height": 5.47
+            }
+          },
+          "captures": [
+            "before/prism-1.png",
+            "before/prism-rotated.png"
+          ],
+          "pass": false
+        },
+        {
+          "id": "clock",
+          "prompt": "Draw an analog clock showing exactly three o'clock. Explain how I can tell which hand is which.",
+          "expected": "A common centre with a longer minute hand pointing up to 12 and a shorter hour hand pointing right to 3.",
+          "firstGeometryMs": 27367,
+          "calls": 1,
+          "repairs": 0,
+          "attempts": [
+            {
+              "structured": true,
+              "firstContentMs": 22058,
+              "tokensPerSecond": 49.58,
+              "response": {
+                "steps": [
+                  {
+                    "draw": [
+                      [
+                        "circle",
+                        288,
+                        176,
+                        120
+                      ],
+                      [
+                        "text",
+                        265,
+                        50,
+                        "12"
+                      ],
+                      [
+                        "text",
+                        485,
+                        165,
+                        "3"
+                      ],
+                      [
+                        "text",
+                        265,
+                        300,
+                        "6"
+                      ],
+                      [
+                        "text",
+                        100,
+                        165,
+                        "9"
+                      ]
+                    ],
+                    "say": "Let's start by drawing the face of an analog clock. This circular shape represents the full cycle of an hour, with numbers placed around the edge to mark the hours from one to twelve."
+                  },
+                  {
+                    "draw": [
+                      [
+                        "line",
+                        288,
+                        176,
+                        288,
+                        45
+                      ],
+                      [
+                        "line",
+                        288,
+                        176,
+                        380,
+                        176
+                      ]
+                    ],
+                    "say": "Now, we add the two hands. You can tell them apart by their relative lengths. The longer hand is the minute hand; here, it points straight up to the twelve, indicating that no minutes have passed yet. The shorter hand is the hour hand; it points to the three, telling us that it is exactly three o'clock."
+                  }
+                ]
+              }
+            }
+          ],
+          "measured": {
+            "labels": [
+              "12",
+              "3",
+              "6",
+              "9"
+            ],
+            "circles": [
+              [
+                288,
+                176,
+                120
+              ]
+            ],
+            "handsPerStep": [
+              [],
+              [
+                [
+                  288,
+                  176,
+                  288,
+                  45
+                ],
+                [
+                  288,
+                  176,
+                  380,
+                  176
+                ]
+              ]
+            ]
+          },
+          "captures": [
+            "before/clock-1.png",
+            "before/clock-2.png"
+          ],
+          "pass": false
+        },
+        {
+          "id": "sets",
+          "prompt": "Draw a Venn diagram for sets A and B that partly overlap. Put an X only in their intersection and explain what X means.",
+          "expected": "Two distinct partially intersecting circles labelled A and B. The X is visibly inside both, with a caption explaining membership in both.",
+          "firstGeometryMs": 48040,
+          "calls": 2,
+          "repairs": 1,
+          "attempts": [
+            {
+              "structured": true,
+              "firstContentMs": 21145,
+              "tokensPerSecond": 52.19,
+              "response": {
+                "steps": [
+                  {
+                    "draw": [
+                      [
+                        "circle",
+                        200,
+                        176,
+                        90
+                      ],
+                      [
+                        "circle",
+                        376,
+                        176,
+                        90
+                      ],
+                      [
+                        "text",
+                        160,
+                        120,
+                        "A"
+                      ],
+                      [
+                        "text",
+                        400,
+                        120,
+                        "B"
+                      ],
+                      [
+                        "text",
+                        280,
+                        165,
+                        "X"
+                      ]
+                    ],
+                    "say": "I've drawn a Venn diagram consisting of two overlapping circles, which represent sets A and B. The overlapping area in the middle is the intersection. I've placed an 'X' specifically in this intersection to represent an element that is a member of both set A and set B simultaneously."
+                  }
+                ]
+              }
+            },
+            {
+              "structured": true,
+              "firstContentMs": 44878,
+              "tokensPerSecond": 52.33,
+              "response": {
+                "steps": [
+                  {
+                    "draw": [
+                      [
+                        "circle",
+                        200,
+                        176,
+                        90
+                      ],
+                      [
+                        "circle",
+                        300,
+                        176,
+                        90
+                      ],
+                      [
+                        "text",
+                        100,
+                        120,
+                        "A"
+                      ],
+                      [
+                        "text",
+                        400,
+                        120,
+                        "B"
+                      ],
+                      [
+                        "text",
+                        250,
+                        176,
+                        "X"
+                      ]
+                    ],
+                    "say": "I've corrected the diagram by moving the circles for sets A and B closer together to create a significant overlapping region. The two circles represent the boundaries of sets A and B. The shared area where they overlap is the intersection, and the 'X' placed inside this specific region represents an element that is a common member of both sets."
+                  }
+                ]
+              }
+            }
+          ],
+          "measured": {
+            "circles": [
+              [
+                200,
+                176,
+                90
+              ],
+              [
+                300,
+                176,
+                90
+              ]
+            ],
+            "labels": [
+              "A",
+              "B",
+              "X"
+            ],
+            "xBox": {
+              "x": 249.99998474121094,
+              "y": 176,
+              "width": 11.387636184692383,
+              "height": 21.148468017578125
+            },
+            "xCornerClearance": [
+              25.07,
+              35.71
+            ]
+          },
+          "captures": [
+            "before/sets-1.png"
+          ],
+          "pass": true
+        }
+      ],
+      "controls": {
+        "plainCleared": true,
+        "cancelCleared": true,
+        "cancelCalls": 1,
+        "textOnlyAnswer": "blue"
+      }
+    },
+    {
+      "name": "after",
+      "exeSha256": "22F20A20AB4739981A1894F3FC455E21849BE2A7B379F55A9F0CC0835D0948A5",
+      "cases": [
+        {
+          "id": "search",
+          "prompt": "Draw one binary search step looking for 10 in [2, 4, 6, 8, 10, 12, 14]. Show the midpoint and which values remain after comparing it with 10.",
+          "expected": "The diagram shows seven sorted values. The middle value is 8. The next interval keeps 10, 12 and 14 and excludes 8.",
+          "firstGeometryMs": 25603,
+          "calls": 1,
+          "repairs": 0,
+          "attempts": [
+            {
+              "structured": true,
+              "firstContentMs": 21718,
+              "tokensPerSecond": 48.59,
+              "response": {
+                "steps": [
+                  {
+                    "draw": [
+                      [
+                        "sequence",
+                        [
+                          "2",
+                          "4",
+                          "6",
+                          "8",
+                          "10",
+                          "12",
+                          "14"
+                        ],
+                        3,
+                        "Midpoint",
+                        "right",
+                        ">{{range_label}}, "
+                      ]
+                    ],
+                    "say": "To find the number 10 in the sorted list [2, 4, 6, 8, 10, 12, 14] using binary search, we first identify the midpoint. Here, the midpoint is 8. Since our target 10 is greater than 8, we can eliminate 8 and everything to its left. The drawing highlights the remaining values to the right, which are 10, 12, and 14, where the next step of the search will occur."
+                  }
+                ]
+              }
+            }
+          ],
+          "measured": {
+            "items": [
+              "2",
+              "4",
+              "6",
+              "8",
+              "10",
+              "12",
+              "14"
+            ],
+            "labels": [
+              "Midpoint",
+              ">{{range_label}}, "
+            ],
+            "cellEdges": [
+              155,
+              193,
+              231,
+              269,
+              307,
+              345,
+              383,
+              421
+            ],
+            "arrowX": 288,
+            "bracketX": [
+              307,
+              421
+            ],
+            "focus": "8",
+            "selected": [
+              "10",
+              "12",
+              "14"
+            ]
+          },
+          "captures": [
+            "after/search-1.png"
+          ],
+          "pass": false
+        },
+        {
+          "id": "cycle",
+          "prompt": "Draw the water cycle in one step. Label evaporation, condensation and precipitation and show how water returns to the starting body of water.",
+          "expected": "Arrows show evaporation leading to condensation, precipitation returning water, and a closed route back to evaporation.",
+          "firstGeometryMs": 27336,
+          "calls": 1,
+          "repairs": 0,
+          "attempts": [
+            {
+              "structured": true,
+              "firstContentMs": 23432,
+              "tokensPerSecond": 47.65,
+              "response": {
+                "steps": [
+                  {
+                    "draw": [
+                      [
+                        "cycle",
+                        [
+                          "Evaporation",
+                          "Condensation",
+                          "Precipitation"
+                        ]
+                      ]
+                    ],
+                    "say": "The water cycle is a continuous process where water moves between the Earth's surface and the atmosphere. It begins with evaporation, where the sun heats up water in oceans, lakes, and rivers, turning it into water vapor. This vapor rises and cools down to undergo condensation, forming clouds. When the moisture in the clouds becomes too heavy, it falls back to Earth as precipitation—such as rain or snow—which then collects in bodies of water, starting the cycle all over again."
+                  }
+                ]
+              }
+            }
+          ],
+          "measured": {
+            "labels": [
+              "Evaporation",
+              "Condensation",
+              "Precipitation"
+            ],
+            "stageBoxes": [
+              {
+                "x": 98,
+                "y": 26,
+                "width": 380,
+                "height": 35
+              },
+              {
+                "x": 98,
+                "y": 120.66666412353516,
+                "width": 380,
+                "height": 35
+              },
+              {
+                "x": 98,
+                "y": 215.3333282470703,
+                "width": 380,
+                "height": 35
+              }
+            ],
+            "arrows": [
+              [
+                288,
+                62,
+                288,
+                118.67
+              ],
+              [
+                288,
+                156.67,
+                288,
+                213.33
+              ],
+              [
+                520,
+                43.5,
+                478,
+                43.5
+              ]
+            ],
+            "connectors": [
+              [
+                478,
+                232.83,
+                520,
+                232.83
+              ],
+              [
+                520,
+                232.83,
+                520,
+                43.5
+              ]
+            ]
+          },
+          "captures": [
+            "after/cycle-1.png"
+          ],
+          "pass": true
+        },
+        {
+          "id": "prism",
+          "prompt": "Draw a rotatable 3D triangular prism, tilted so I can see both triangular ends. Explain how the ends connect.",
+          "expected": "Two distinct triangular ends and three connecting edges, six vertices, nine edges. Rotating changes projection and preserves connectivity.",
+          "firstGeometryMs": 26491,
+          "calls": 1,
+          "repairs": 0,
+          "attempts": [
+            {
+              "structured": true,
+              "firstContentMs": 21930,
+              "tokensPerSecond": 52.65,
+              "response": {
+                "steps": [
+                  {
+                    "draw": [
+                      [
+                        "mesh",
+                        288,
+                        176,
+                        100,
+                        30,
+                        25,
+                        false,
+                        [
+                          [
+                            -1,
+                            1,
+                            0
+                          ],
+                          [
+                            1,
+                            1,
+                            0
+                          ],
+                          [
+                            0,
+                            -1,
+                            0
+                          ],
+                          [
+                            -1,
+                            1,
+                            4
+                          ],
+                          [
+                            1,
+                            1,
+                            4
+                          ],
+                          [
+                            0,
+                            -1,
+                            4
+                          ]
+                        ],
+                        [
+                          [
+                            0,
+                            1
+                          ],
+                          [
+                            1,
+                            2
+                          ],
+                          [
+                            2,
+                            0
+                          ],
+                          [
+                            3,
+                            4
+                          ],
+                          [
+                            4,
+                            5
+                          ],
+                          [
+                            5,
+                            3
+                          ],
+                          [
+                            0,
+                            3
+                          ],
+                          [
+                            1,
+                            4
+                          ],
+                          [
+                            2,
+                            5
+                          ]
+                        ]
+                      ]
+                    ],
+                    "say": "To visualize a triangular prism, I've rendered a 3D mesh that shows its distinct geometry. You can see the two triangular faces at the front and back. These two ends are connected by three rectangular side faces, which meet at the edges of the triangles. This structure creates the characteristic 'bar' or 'wedge' shape of the prism, where the cross-section remains constant along its length."
+                  }
+                ]
+              }
+            }
+          ],
+          "measured": {
+            "before": {
+              "vertices": [
+                [
+                  257.2,
+                  151.28
+                ],
+                [
+                  318.8,
+                  136.25
+                ],
+                [
+                  288,
+                  208.23
+                ],
+                [
+                  328.33,
+                  203.35
+                ],
+                [
+                  389.92,
+                  188.32
+                ],
+                [
+                  359.13,
+                  260.29
+                ]
+              ],
+              "edges": [
+                [
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  2
+                ],
+                [
+                  2,
+                  0
+                ],
+                [
+                  3,
+                  4
+                ],
+                [
+                  4,
+                  5
+                ],
+                [
+                  5,
+                  3
+                ],
+                [
+                  0,
+                  3
+                ],
+                [
+                  1,
+                  4
+                ],
+                [
+                  2,
+                  5
+                ]
+              ],
+              "degree": [
+                3,
+                3,
+                3,
+                3,
+                3,
+                3
+              ],
+              "width": 132.72,
+              "height": 124.04
+            },
+            "turned": {
+              "vertices": [
+                [
+                  262.85,
+                  154.4
+                ],
+                [
+                  313.15,
+                  133.14
+                ],
+                [
+                  288,
+                  208.23
+                ],
+                [
+                  363.44,
+                  196.91
+                ],
+                [
+                  413.73,
+                  175.65
+                ],
+                [
+                  388.59,
+                  250.74
+                ]
+              ],
+              "edges": [
+                [
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  2
+                ],
+                [
+                  2,
+                  0
+                ],
+                [
+                  3,
+                  4
+                ],
+                [
+                  4,
+                  5
+                ],
+                [
+                  5,
+                  3
+                ],
+                [
+                  0,
+                  3
+                ],
+                [
+                  1,
+                  4
+                ],
+                [
+                  2,
+                  5
+                ]
+              ],
+              "degree": [
+                3,
+                3,
+                3,
+                3,
+                3,
+                3
+              ],
+              "width": 150.88,
+              "height": 117.6
+            }
+          },
+          "captures": [
+            "after/prism-1.png",
+            "after/prism-rotated.png"
+          ],
+          "pass": true
+        },
+        {
+          "id": "clock",
+          "prompt": "Draw an analog clock showing exactly three o'clock. Explain how I can tell which hand is which.",
+          "expected": "A common centre with a longer minute hand pointing up to 12 and a shorter hour hand pointing right to 3.",
+          "firstGeometryMs": 20730,
+          "calls": 1,
+          "repairs": 0,
+          "attempts": [
+            {
+              "structured": true,
+              "firstContentMs": 18974,
+              "tokensPerSecond": 52.57,
+              "response": {
+                "steps": [
+                  {
+                    "draw": [
+                      [
+                        "dial",
+                        12,
+                        3,
+                        0
+                      ]
+                    ],
+                    "say": "I have drawn an analog clock showing exactly three o'clock. You can tell which hand is which by looking at their lengths: the hour hand is the shorter one, which is currently pointing at the 3, while the minute hand is the longer one, pointing straight up at the 12."
+                  }
+                ]
+              }
+            }
+          ],
+          "measured": {
+            "labels": [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6",
+              "7",
+              "8",
+              "9",
+              "10",
+              "11",
+              "12"
+            ],
+            "circles": [
+              [
+                288,
+                176,
+                154
+              ],
+              [
+                288,
+                176,
+                4
+              ]
+            ],
+            "handsPerStep": [
+              [
+                [
+                  288,
+                  176,
+                  360,
+                  176
+                ],
+                [
+                  288,
+                  176,
+                  288,
+                  68
+                ]
+              ]
+            ]
+          },
+          "captures": [
+            "after/clock-1.png"
+          ],
+          "pass": true
+        },
+        {
+          "id": "sets",
+          "prompt": "Draw a Venn diagram for sets A and B that partly overlap. Put an X only in their intersection and explain what X means.",
+          "expected": "Two distinct partially intersecting circles labelled A and B. The X is visibly inside both, with a caption explaining membership in both.",
+          "firstGeometryMs": 29455,
+          "calls": 2,
+          "repairs": 1,
+          "attempts": [
+            {
+              "structured": true,
+              "firstContentMs": 2306,
+              "tokensPerSecond": 52.34,
+              "response": {
+                "steps": [
+                  {
+                    "draw": [
+                      [
+                        "circle",
+                        200,
+                        176,
+                        80
+                      ],
+                      [
+                        "circle",
+                        376,
+                        176,
+                        80
+                      ],
+                      [
+                        "text",
+                        140,
+                        160,
+                        "A"
+                      ],
+                      [
+                        "text",
+                        420,
+                        160,
+                        "B"
+                      ],
+                      [
+                        "text",
+                        278,
+                        160,
+                        "X"
+                      ]
+                    ],
+                    "say": "I will draw a Venn diagram consisting of two overlapping circles, labeled A and B. The overlapping region between the two circles contains an X, which represents the intersection of the two sets. This intersection includes all elements that are members of both set A and set B simultaneously."
+                  }
+                ]
+              }
+            },
+            {
+              "structured": true,
+              "firstContentMs": 26377,
+              "tokensPerSecond": 50.35,
+              "response": {
+                "steps": [
+                  {
+                    "draw": [
+                      [
+                        "circle",
+                        200,
+                        176,
+                        80
+                      ],
+                      [
+                        "circle",
+                        300,
+                        176,
+                        80
+                      ],
+                      [
+                        "text",
+                        140,
+                        160,
+                        "A"
+                      ],
+                      [
+                        "text",
+                        360,
+                        160,
+                        "B"
+                      ],
+                      [
+                        "text",
+                        250,
+                        176,
+                        "X"
+                      ]
+                    ],
+                    "say": "I have corrected the Venn diagram by moving the circles closer together so they overlap clearly. The circle on the left represents set A, and the circle on the right represents set B. The 'X' is placed in the middle where the two circles intersect, signifying the elements that belong to both set A and set B simultaneously."
+                  }
+                ]
+              }
+            }
+          ],
+          "measured": {
+            "circles": [
+              [
+                200,
+                176,
+                80
+              ],
+              [
+                300,
+                176,
+                80
+              ]
+            ],
+            "labels": [
+              "A",
+              "B",
+              "X"
+            ],
+            "xBox": {
+              "x": 250,
+              "y": 176,
+              "width": 10.681839942932129,
+              "height": 21.363679885864258
+            },
+            "xCornerClearance": [
+              15.67,
+              25.63
+            ]
+          },
+          "captures": [
+            "after/sets-1.png"
+          ],
+          "pass": true
+        },
+        {
+          "id": "held-left",
+          "prompt": "Draw the ordered row [\"intake\",\"review\",\"design\",\"build\",\"test\",\"ship\"]. Mark build as the focus and highlight only the stages strictly to the left of it.",
+          "expected": {
+            "items": [
+              "intake",
+              "review",
+              "design",
+              "build",
+              "test",
+              "ship"
+            ],
+            "focus": "build",
+            "range": [
+              "intake",
+              "review",
+              "design"
+            ]
+          },
+          "firstGeometryMs": 18953,
+          "calls": 1,
+          "repairs": 0,
+          "attempts": [
+            {
+              "structured": true,
+              "firstContentMs": 16555,
+              "tokensPerSecond": 46.02,
+              "response": {
+                "steps": [
+                  {
+                    "draw": [
+                      [
+                        "sequence",
+                        [
+                          "intake",
+                          "review",
+                          "design",
+                          "build",
+                          "test",
+                          "ship"
+                        ],
+                        3,
+                        "Build",
+                        0,
+                        2,
+                        "Left Stages"
+                      ]
+                    ],
+                    "say": "This diagram illustrates a project lifecycle consisting of six ordered stages. We have marked 'Build' as our current focus, while highlighting the three preceding stages—intake, review, and design—to represent the work completed before reaching the current phase."
+                  }
+                ]
+              }
+            }
+          ],
+          "measured": {
+            "items": [
+              "intake",
+              "review",
+              "design",
+              "build",
+              "test",
+              "ship"
+            ],
+            "labels": [
+              "Build",
+              "Left Stages"
+            ],
+            "cellEdges": [
+              69.5,
+              151.5,
+              233.5,
+              315.5,
+              386.5,
+              446.5,
+              506.5
+            ],
+            "arrowX": 351,
+            "bracketX": [
+              69.5,
+              315.5
+            ],
+            "focus": "build",
+            "selected": [
+              "intake",
+              "review",
+              "design"
+            ]
+          },
+          "captures": [
+            "after/held-left-1.png"
+          ],
+          "pass": true
+        },
+        {
+          "id": "held-end",
+          "prompt": "Draw the ordered list [\"bronze\",\"silver\",\"gold\",\"platinum\",\"diamond\"]. Focus on silver, and highlight from gold through diamond, including both endpoints.",
+          "expected": {
+            "items": [
+              "bronze",
+              "silver",
+              "gold",
+              "platinum",
+              "diamond"
+            ],
+            "focus": "silver",
+            "range": [
+              "gold",
+              "platinum",
+              "diamond"
+            ]
+          },
+          "firstGeometryMs": 15851,
+          "calls": 1,
+          "repairs": 0,
+          "attempts": [
+            {
+              "structured": true,
+              "firstContentMs": 13505,
+              "tokensPerSecond": 51.91,
+              "response": {
+                "steps": [
+                  {
+                    "draw": [
+                      [
+                        "sequence",
+                        [
+                          "bronze",
+                          "silver",
+                          "gold",
+                          "platinum",
+                          "diamond"
+                        ],
+                        1,
+                        "Focus",
+                        2,
+                        4,
+                        "Highlight"
+                      ]
+                    ],
+                    "say": "This diagram shows an ordered list of metals and gems, ranging from bronze to diamond. The item 'silver' is specifically highlighted as the focus of our attention, while the higher-tier items—gold, platinum, and diamond—are grouped together in a bracket to indicate a specific range of premium materials."
+                  }
+                ]
+              }
+            }
+          ],
+          "measured": {
+            "items": [
+              "bronze",
+              "silver",
+              "gold",
+              "platinum",
+              "diamond"
+            ],
+            "labels": [
+              "Focus",
+              "Highlight"
+            ],
+            "cellEdges": [
+              77.5,
+              159.5,
+              241.5,
+              301.5,
+              405.5,
+              498.5
+            ],
+            "arrowX": 200.5,
+            "bracketX": [
+              241.5,
+              498.5
+            ],
+            "focus": "silver",
+            "selected": [
+              "gold",
+              "platinum",
+              "diamond"
+            ]
+          },
+          "captures": [
+            "after/held-end-1.png"
+          ],
+          "pass": true
+        }
+      ],
+      "controls": {
+        "plainCleared": true,
+        "cancelCleared": true,
+        "cancelCalls": 1,
+        "cancelMs": 95,
+        "textOnlyAnswer": "blue"
+      }
+    },
+    {
+      "name": "retry",
+      "exeSha256": "AAAEEE3D2A8C9E1E50071B8D81FCF2D19F9025A0576490B3C1CA3017876B473B",
+      "cases": [
+        {
+          "id": "search",
+          "prompt": "Draw one binary search step looking for 10 in [2, 4, 6, 8, 10, 12, 14]. Show the midpoint and which values remain after comparing it with 10.",
+          "expected": "The diagram shows seven sorted values. The middle value is 8. The next interval keeps 10, 12 and 14 and excludes 8.",
+          "firstGeometryMs": 23713,
+          "calls": 1,
+          "repairs": 0,
+          "attempts": [
+            {
+              "structured": true,
+              "firstContentMs": 20276,
+              "tokensPerSecond": 53.36,
+              "response": {
+                "steps": [
+                  {
+                    "draw": [
+                      [
+                        "sequence",
+                        [
+                          "2",
+                          "4",
+                          "6",
+                          "8",
+                          "10",
+                          "12",
+                          "14"
+                        ],
+                        3,
+                        "Midpoint",
+                        "right",
+                        "Remaining"
+                      ]
+                    ],
+                    "say": "We are performing a binary search to find the number 10 in the sorted list [2, 4, 6, 8, 10, 12, 14]. First, we identify the midpoint of the current range, which is 8. Since 8 is less than our target of 10, we know that 10 must be in the right half of the list. Therefore, we discard everything to the left of and including the midpoint. The remaining values to search are [10, 12, 14]."
+                  }
+                ]
+              }
+            }
+          ],
+          "measured": {
+            "items": [
+              "2",
+              "4",
+              "6",
+              "8",
+              "10",
+              "12",
+              "14"
+            ],
+            "labels": [
+              "Midpoint",
+              "Remaining"
+            ],
+            "cellEdges": [
+              155,
+              193,
+              231,
+              269,
+              307,
+              345,
+              383,
+              421
+            ],
+            "arrowX": 288,
+            "bracketX": [
+              307,
+              421
+            ],
+            "focus": "8",
+            "selected": [
+              "10",
+              "12",
+              "14"
+            ]
+          },
+          "captures": [
+            "retry/search-1.png"
+          ],
+          "pass": true
+        },
+        {
+          "id": "reverse",
+          "prompt": "Draw one binary search step looking for 5 in [1, 3, 5, 7, 9, 11, 13]. Show the midpoint and which values remain after comparing it with 5.",
+          "expected": {
+            "items": [
+              "1",
+              "3",
+              "5",
+              "7",
+              "9",
+              "11",
+              "13"
+            ],
+            "focus": "7",
+            "range": [
+              "1",
+              "3",
+              "5"
+            ]
+          },
+          "firstGeometryMs": 24163,
+          "calls": 1,
+          "repairs": 0,
+          "attempts": [
+            {
+              "structured": true,
+              "firstContentMs": 20421,
+              "tokensPerSecond": 52.33,
+              "response": {
+                "steps": [
+                  {
+                    "draw": [
+                      [
+                        "sequence",
+                        [
+                          "1",
+                          "3",
+                          "5",
+                          "7",
+                          "9",
+                          "11",
+                          "13"
+                        ],
+                        3,
+                        "Midpoint",
+                        "left",
+                        "Remaining"
+                      ]
+                    ],
+                    "say": "To perform a binary search for the value 5 in the sorted list [1, 3, 5, 7, 9, 11, 13], we first identify the midpoint of the current range. The list has seven elements, so the middle element is 7. Since 5 is less than 7, the algorithm narrows the search space to the left half of the list, leaving us with the values [1, 3, 5]. This step effectively eliminates the right side of the list from further consideration."
+                  }
+                ]
+              }
+            }
+          ],
+          "measured": {
+            "items": [
+              "1",
+              "3",
+              "5",
+              "7",
+              "9",
+              "11",
+              "13"
+            ],
+            "labels": [
+              "Midpoint",
+              "Remaining"
+            ],
+            "cellEdges": [
+              155,
+              193,
+              231,
+              269,
+              307,
+              345,
+              383,
+              421
+            ],
+            "arrowX": 288,
+            "bracketX": [
+              155,
+              269
+            ],
+            "focus": "7",
+            "selected": [
+              "1",
+              "3",
+              "5"
+            ]
+          },
+          "captures": [
+            "retry/reverse-1.png"
+          ],
+          "pass": true
+        }
+      ],
+      "controls": {
+        "plainCleared": true,
+        "cancelCleared": true,
+        "cancelCalls": 1,
+        "cancelMs": 93,
+        "textOnlyAnswer": "blue"
+      }
+    }
+  ],
+  "model": "google/gemma-4-12B-it-qat-q4_0-gguf:Q4_0"
+}

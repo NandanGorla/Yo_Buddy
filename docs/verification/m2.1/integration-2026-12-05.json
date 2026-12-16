@@ -1,0 +1,224 @@
+{
+  "build": "Debug",
+  "executableSha256": "25fb250f16d7b182d91d0f9ec770d67667ec75977b14945cc0e8593ab4850846",
+  "model": "google/gemma-4-12B-it-qat-q4_0-gguf:Q4_0",
+  "method": "Ordinary Buddy chat composer with a fresh muted profile for each trial and the local Gemma service on 127.0.0.1:9931. Each attempt is the local model output before validation.",
+  "trials": [
+    {
+      "id": "unequal_radii",
+      "prompt": "Draw two different-sized circles that overlap, and place a large X clearly inside their shared region, away from both circle edges.",
+      "calls": 1,
+      "observation": "Displayed equal radii of 130. Canvas reported two circles, three strokes and no text labels. Screenshot capture did not finish.",
+      "attempts": [
+        {
+          "steps": [
+            {
+              "draw": [
+                [
+                  "circle",
+                  200,
+                  176,
+                  130
+                ],
+                [
+                  "circle",
+                  320,
+                  176,
+                  130
+                ],
+                [
+                  "path",
+                  [
+                    [
+                      240,
+                      150
+                    ],
+                    [
+                      280,
+                      200
+                    ],
+                    [
+                      240,
+                      200
+                    ],
+                    [
+                      280,
+                      150
+                    ]
+                  ]
+                ]
+              ],
+              "say": "I have drawn two overlapping circles of different sizes with a large X placed clearly within their shared region."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "unequal_radii",
+      "prompt": "Draw two different-sized circles that overlap, and place a large X clearly inside their shared region, away from both circle edges.",
+      "calls": 2,
+      "observation": "Blank canvas after one repair. The first answer had unequal radii and two crossing strokes entirely inside the shared region. Their lengths exceeded the 45-unit per-stroke limit.",
+      "repair": "No visible marker lies inside the shared interior of both overlapping circles. Place the marker cleanly inside both circles.",
+      "visibleScene": {
+        "visible": "hidden",
+        "step": "",
+        "caption": "",
+        "lines": 0,
+        "circles": 0,
+        "arrows": 0,
+        "labels": [],
+        "rotatable": false
+      },
+      "attempts": [
+        {
+          "steps": [
+            {
+              "draw": [
+                [
+                  "circle",
+                  250,
+                  176,
+                  100
+                ],
+                [
+                  "circle",
+                  380,
+                  176,
+                  80
+                ],
+                [
+                  "line",
+                  315,
+                  150,
+                  335,
+                  200
+                ],
+                [
+                  "line",
+                  315,
+                  200,
+                  335,
+                  150
+                ]
+              ],
+              "say": "I have drawn two overlapping circles of different sizes with a large X placed clearly within their shared region."
+            }
+          ]
+        },
+        {
+          "steps": [
+            {
+              "draw": [
+                [
+                  "circle",
+                  250,
+                  176,
+                  100
+                ],
+                [
+                  "circle",
+                  380,
+                  176,
+                  80
+                ],
+                [
+                  "line",
+                  310,
+                  150,
+                  340,
+                  200
+                ],
+                [
+                  "line",
+                  340,
+                  150,
+                  310,
+                  200
+                ]
+              ],
+              "say": "I have drawn two overlapping circles of different sizes with a large X placed clearly within their shared region."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "marked_lines",
+      "prompt": "Draw two straight lines that cross. Mark their intersection with a small dot and explain what the dot represents.",
+      "calls": 2,
+      "observation": "Blank canvas after one repair. The first answer placed the dot at the exact crossing. The validator requested two overlapping regions.",
+      "repair": "At least two partially overlapping regions are required for this explanation.",
+      "visibleScene": {
+        "visible": "hidden",
+        "step": "",
+        "caption": "",
+        "lines": 0,
+        "circles": 0,
+        "arrows": 0,
+        "labels": [],
+        "rotatable": false
+      },
+      "attempts": [
+        {
+          "steps": [
+            {
+              "draw": [
+                [
+                  "line",
+                  100,
+                  176,
+                  476,
+                  176
+                ],
+                [
+                  "line",
+                  288,
+                  50,
+                  288,
+                  300
+                ],
+                [
+                  "circle",
+                  288,
+                  176,
+                  5
+                ]
+              ],
+              "say": "When two straight lines cross, the point where they meet is called the point of intersection."
+            }
+          ]
+        },
+        {
+          "steps": [
+            {
+              "draw": [
+                [
+                  "line",
+                  100,
+                  176,
+                  476,
+                  176
+                ],
+                [
+                  "line",
+                  288,
+                  50,
+                  288,
+                  300
+                ],
+                [
+                  "circle",
+                  288,
+                  176,
+                  4
+                ]
+              ],
+              "say": "When two straight lines cross, the point where they meet is called the point of intersection, marked here by a dot."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

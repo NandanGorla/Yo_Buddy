@@ -1,0 +1,71 @@
+{
+  "debugExeSha256": "e6c6ebecfc5fb506425cf442d84e524bfd28cfc041944c0d7ca318589a213e69",
+  "method": "Fresh muted Buddy Debug profile, normal chat composer and temporary offline loopback server using the same cached Gemma GGUF because port 9931 was unavailable.",
+  "cases": [
+    {
+      "id": "sets",
+      "model": "google/gemma-4-12B-it-qat-q4_0-gguf:Q4_0",
+      "prompt": "Draw a Venn diagram for sets A and B that partly overlap. Put an X only in their intersection and explain what X means.",
+      "calls": 1,
+      "visibleMs": 24720,
+      "steps": [
+        {
+          "draw": [
+            [
+              "circle",
+              240,
+              176,
+              80
+            ],
+            [
+              "circle",
+              320,
+              176,
+              80
+            ],
+            [
+              "text",
+              180,
+              160,
+              "A"
+            ],
+            [
+              "text",
+              360,
+              160,
+              "B"
+            ],
+            [
+              "text",
+              275,
+              176,
+              "X"
+            ]
+          ],
+          "say": "The letter X represents the intersection of sets A and B, which contains all elements that belong to both sets simultaneously."
+        }
+      ],
+      "scene": {
+        "visible": "visible",
+        "step": "Step 1 of 1",
+        "caption": "The letter X represents the intersection of sets A and B, which contains all elements that belong to both sets simultaneously.",
+        "lines": 0,
+        "circles": 2,
+        "arrows": 0,
+        "labels": [
+          "A",
+          "B",
+          "X"
+        ],
+        "rotatable": false
+      },
+      "passed": true,
+      "screenshot": "sets-final.png"
+    }
+  ],
+  "controls": {
+    "plainCleared": true,
+    "cancelCleared": true,
+    "cancelCalls": 1
+  }
+}

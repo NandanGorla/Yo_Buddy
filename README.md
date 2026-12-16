@@ -3,10 +3,6 @@
 Buddy is a native Windows AI companion that sits next to your cursor. Open Buddy from the
 tray to type a question, or use the voice shortcut to speak. Ask Buddy to draw what it is explaining. Your chat model supplies the lesson and Buddy draws it on a floating canvas beside your work.
 
-The longer-term goal is a tutor that can see the screen, listen, draw on top of other apps and
-guide you through them step by step. **Most of that is not built yet.** See
-[Status](#status) for exactly what works today.
-
 Buddy is an independent project. It is inspired by HeyClicky but is **not affiliated with,
 endorsed by, or derived from HeyClicky**, and contains none of its code or assets.
 
@@ -21,47 +17,14 @@ The [two-step preview](docs/screenshots/pointer-walkthrough.gif) pairs the runni
 
 ## Status
 
-Early development. The project ships as source while installer work is pending.
+Buddy is available as source. The tray, streamed chat, local transcription, narration, floating drawing canvas and screen capture are implemented. Pointing and manual guidance are experimental. Coverage depends on which controls Windows exposes. Real microphone, provider and multi-display checks remain open.
 
-| Milestone | State |
-|---|---|
-| M0 Plan and environment audit | Done |
-| M1 App skeleton: Win32 host, WebView2 UI, themes, provider interface, OpenAI-compatible client | Built |
-| M1.5 Companion shell: tray icon, single instance, global hotkey, floating panel | Built |
-| M2 and M2b Local servers and native Anthropic adapter | Built, real-provider checks pending |
-| M3 Voice: push-to-talk, speech-to-text, text-to-speech | Implemented, listening and microphone checks pending |
-| M4 Screen overlay, screen capture, on-screen drawing | Implemented, capture and display checks pending |
-| M5a Element grounding and step-by-step guidance | Prototype, integration pending |
-| M5b JetBrains editor-context plugin | Deferred |
-| M5c User-requested desktop actions | Planned |
-| M6 Narrated 2D and 3D drawings and interactive examples | Model-directed diagrams, narrated steps and rotatable wireframes implemented. The interactive code sandbox is planned. |
-| M7 Model router | Not started |
-| M8 Theme UI and polish | Five theme presets, settings navigation and floating walkthrough implemented. Onboarding and the edge workbench remain open. |
-| M9 Rider profile | Not started |
-| M10 Installer and packaging | Not started |
-
-What works today:
-
-- A tray icon with Open, Settings, Mute and Quit. One instance at a time. Starts hidden.
-- A configurable voice shortcut. The default is `Alt+Shift+Space`. Hold it to record,
-  then release to transcribe. A quick tap keeps recording until the next press.
-- Text chat with streamed replies, Markdown and code blocks in the main window.
-- Choose Graphite, Daylight, Tidepool, Plum or High Contrast under **Settings → Appearance**. Both windows and the lesson drawing follow the theme. Window and lesson transitions respect the Windows animation preference.
-- Choose **Open drawing canvas** from the tray to sketch with your mouse or pen. A supported pointer lesson opens the canvas automatically. Use **Previous**, **Next**, and **Replay** there or in the main window. Your ink stays on the canvas when you hide and reopen it during the session.
-- API keys stored in Windows Credential Manager.
-
-Known gaps, stated plainly:
-
-- The owner confirmed a text reply from OpenAI. Screenshot input through that account and other real-provider acceptance checks remain open. Automated chat tests use scripted replies.
-- The OpenAI entry has no default model: you type the model id yourself.
-- Real voice quality, end-to-end guidance and multi-display pointing are pending owner checks.
-- Tested on one machine: Windows 11, one display at 125 % scale. Windows 10, multiple monitors,
-  mixed DPI and other GPU vendors are untested. Pressing the hotkey for real, and dragging or
-  resizing the panel with the mouse, were not covered by the automated checks.
-
-[STATUS.md](STATUS.md) has the full record: decisions, what was tested and how, and the list of
-untested paths. [TESTING.md](TESTING.md) is the consolidated end-to-end checklist for final
-owner testing. [PROJECT.md](PROJECT.md) is the design brief.
+| I want to… | Start here |
+| --- | --- |
+| Build and use Buddy | [Build](#build-from-a-clean-machine) · [Run](#run) · [Try a lesson](#try-an-illustrated-explanation) · [Privacy](#privacy) |
+| Check what works | [Current status and limitations](STATUS.md) · [Test checklist](TESTING.md) · [Earlier results](docs/verification/HISTORY.md) |
+| Understand the design | [Project brief](PROJECT.md) · [Engineering decisions](STATUS.md#decisions) · [Technology evaluation](docs/planning/TECHNOLOGY_EVALUATION.md) |
+| Find the next milestone | [Release roadmap and implementation briefs](docs/planning/RELEASE_ROADMAP.md#mentor-implementation-order) |
 
 ## Build from a clean machine
 
@@ -100,10 +63,13 @@ build\msvc-release\buddy.exe
 ```
 
 1. On first run the main window opens. Later runs start in the tray.
-2. Open **Settings**, pick a provider, and paste your API key. For OpenAI, also type a model id.
-3. For typing, choose **Open** in the tray. For voice, configure the transcription server,
-   hold `Alt+Shift+Space` while speaking and release to send. **Cancel voice** discards a recording.
+2. In **Settings**, choose a local endpoint and model or a cloud provider and key. Enter the model ID for OpenAI.
+3. For typing, choose **Open** in the tray. For voice, choose **Set up local Whisper** in the tray, or accept the prompt the first time you try the voice shortcut. [Voice controls](#voice-and-drawing-lessons) cover interruption and cancellation.
 4. Quit from the tray icon's menu. Closing the window only hides it.
+
+The default voice shortcut is `Alt+Shift+Space`. Hold it to record and release to transcribe. A quick tap keeps recording until the next press. You can change the shortcut in Settings. The main window streams Markdown and code blocks.
+
+Choose **Settings → Appearance** for Graphite, Daylight, Tidepool, Plum or High Contrast. Both windows and the lesson drawing follow the theme and the Windows animation preference.
 
 To try it without an API key, start the mock server that is built alongside the tests:
 
@@ -122,13 +88,20 @@ can be removed in Credential Manager.
 
 ## Try an illustrated explanation
 
+Choose **Open drawing canvas** from the tray to sketch with a mouse or pen. Your ink survives hiding and reopening the panel during the session. Choose **Examples** to try either lesson without a model.
+
+- In **2D vector projection**, press **Next** to see the horizontal projection and the perpendicular component that completes the vector.
+- In **3D cube axes**, turn the cube with the arrow buttons. Watch local X and Z turn with the cube while the world axes stay fixed. **Replay** keeps the current angle.
+
+To ask about a specific arrow, choose **Pick axis → Local X**, then turn the cube. With a chat model connected, type or say “Why did that one move?” Buddy includes your selection and the current cube pose with the question. Choose **Pick axis** again to clear the selection. The selector locks while Buddy answers. A related explanation keeps the cube in place. An unrelated or text-only answer clears the lesson when it contains no drawing.
+
 Type or speak any of these prompts with a chat model connected.
 
 - “Draw a right triangle with legs 5 and 12. Explain the third side.” Then ask “Double both legs and update the labels.”
 - “Diagram how a click travels through an event queue to a handler.”
 - “Draw a rotatable tetrahedron and label its local axes.” Use the rotation buttons on the canvas to inspect it.
 
-The model supplies short explanations and drawing instructions. Buddy renders lines, paths, arrows, boxes, circles, labels and projected 3D wireframes. It can lay out process stages and calculate a right triangle's proportions and hypotenuse. Replay, stepping and turning the current wireframe are local operations. A follow-up question sends the current scene to the chat model. A failed drawing can trigger one additional model request. The selected model determines the content and accuracy of an explanation.
+Buddy draws shapes, labels, sequences, ranges, cycles and projected wireframes from model instructions. It can calculate a right triangle’s proportions and hypotenuse. Long captions scroll below the drawing. Step, replay and rotation controls run locally. A follow-up can send scene context to the model. An invalid drawing in a typed answer can trigger one repair request. Try the [five drawing questions](tests/fixtures/general-drawing.json) to check your model’s accuracy.
 
 ## Try a narrated pointer lesson
 
@@ -173,6 +146,31 @@ Keep the `kokoro/` folder next to `buddy.exe` when copying a build. CMake obtain
 verifies the shared CPU model and runtime on the first configure and caches both archives
 in `build/kokoro-cache/`. An offline build can seed that cache with the two pinned archives
 listed in [the build configuration](cmake/Kokoro.cmake).
+
+## Try single-step cursor pointing
+
+1. Choose your chat provider in **Settings**. For local pointing, choose **Local server** and use a trusted server.
+2. Keep the target app visible and say “Point at Display” with the voice shortcut. You can also type `/point Display` in Buddy. Typing temporarily takes focus and Buddy hands it back on submission.
+3. Buddy checks visible controls in the active app, then the taskbar. Say “Point at Obsidian on the taskbar” to skip the app. Reveal a hidden taskbar first. Some apps expose no supported controls.
+4. Buddy marks a verified target briefly without clicking or moving the mouse. The ring then resumes following if enabled. Switching apps or typing `/point stop` clears the cue.
+
+For ambiguous questions like “Where is Paris?” or “Where is the new chat button?”, Buddy first sends the question alone to decide whether desktop help is needed. An explicit “Point to…” or `/point` skips that decision. For pointing, the selected provider receives the goal and permitted control labels. Screenshots and edit-field contents stay out of these requests.
+
+## Voice and drawing lessons
+
+Ask a question with the voice shortcut while chat is closed. Starting a recording interrupts playback. If the model is still working, Buddy queues the new spoken question, lets the current answer finish in chat and speaks only the latest reply. Changing the provider clears queued questions.
+
+**Cancel voice** is in the tray menu and beside **Capture** in chat. The chat button hides when muted and idle. It stops recording, transcription, playback and pending voice requests, including queued questions. Use **Stop** to cancel a typed request.
+
+## Manual guidance preview
+
+With the target app in front, say “Guide me through Display, then Scale.” Name the exact controls you want to find, in order. Buddy points to one visible control at a time. Make the change yourself, then say “Next step”; if Buddy couldn’t find it, “Next step” retries that same control. “Stop guide” exits. This preview uses Windows control labels only: it does not click, take screenshots, infer steps, or verify that you made a change.
+
+## Local Whisper for voice input
+
+Buddy can install the official Windows x64 Whisper helper and a pinned Whisper Base model after you opt in. It reuses the verified model from the known local cache when available. The installer verifies both SHA-256 checksums. No administrator access or Windows startup entry is needed.
+
+Once enabled, Buddy starts Whisper on a private loopback port when Buddy opens, uses it only for speech-to-text, and stops it when Buddy exits. On English-language Windows, managed Whisper transcribes in English rather than guessing the language of each short clip. Wait for the listening ring before speaking, and release after finishing. Kokoro and your chat model are unchanged. To switch back to an external localhost speech server, enter its URL and model in Settings and choose **Use this external local server**.
 
 ## Privacy
 

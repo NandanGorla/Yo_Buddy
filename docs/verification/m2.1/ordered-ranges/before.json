@@ -1,0 +1,706 @@
+{
+  "build": "Debug before host range repair",
+  "trials": [
+    {
+      "id": "search",
+      "prompt": "Draw one binary search step looking for 10 in [2, 4, 6, 8, 10, 12, 14]. Show the midpoint and which values remain after comparing it with 10.",
+      "model": "google/gemma-4-12B-it-qat-q4_0-gguf:Q4_0",
+      "calls": 1,
+      "firstSceneMs": null,
+      "observation": "No geometry recorded before the 100-second recorder deadline."
+    },
+    {
+      "id": "search",
+      "prompt": "Draw one binary search step looking for 10 in [2, 4, 6, 8, 10, 12, 14]. Show the midpoint and which values remain after comparing it with 10.",
+      "model": "google/gemma-4-12B-it-qat-q4_0-gguf:Q4_0",
+      "calls": 1,
+      "firstSceneMs": 82225,
+      "observation": "The right range box ended at x=510. The 14 label started at x=500 and its visible width exceeded the box. The midpoint had a separate frame overlapping the ordered row.",
+      "screenshot": "search-before.png",
+      "modelPlan": {
+        "steps": [
+          {
+            "draw": [
+              [
+                "box",
+                50,
+                140,
+                476,
+                40
+              ],
+              [
+                "text",
+                70,
+                140,
+                "2"
+              ],
+              [
+                "text",
+                150,
+                140,
+                "4"
+              ],
+              [
+                "text",
+                230,
+                140,
+                "6"
+              ],
+              [
+                "box",
+                250,
+                120,
+                50,
+                60
+              ],
+              [
+                "text",
+                260,
+                150,
+                "8"
+              ],
+              [
+                "text",
+                330,
+                140,
+                "10"
+              ],
+              [
+                "text",
+                410,
+                140,
+                "12"
+              ],
+              [
+                "text",
+                490,
+                140,
+                "14"
+              ],
+              [
+                "text",
+                250,
+                90,
+                "Midpoint"
+              ],
+              [
+                "box",
+                330,
+                220,
+                180,
+                40
+              ],
+              [
+                "text",
+                340,
+                220,
+                "10"
+              ],
+              [
+                "text",
+                420,
+                220,
+                "12"
+              ],
+              [
+                "text",
+                500,
+                220,
+                "14"
+              ],
+              [
+                "text",
+                350,
+                260,
+                "Remaining Range"
+              ],
+              [
+                "arrow",
+                275,
+                180,
+                320,
+                220
+              ]
+            ],
+            "say": "In this step of the binary search for 10, the midpoint of the array [2, 4, 6, 8, 10, 12, 14] is identified as 8. Since 8 is less than 10, the search continues in the right half of the array, leaving [10, 12, 14] as the remaining elements."
+          }
+        ]
+      }
+    },
+    {
+      "id": "weekdays",
+      "prompt": "Draw Monday through Sunday in order and highlight Thursday through Sunday.",
+      "model": "google/gemma-4-12B-it-qat-q4_0-gguf:Q4_0",
+      "calls": 1,
+      "firstSceneMs": 65336,
+      "observation": "The sequence command produced the correct Thursday through Sunday bracket.",
+      "screenshot": "weekdays-before.png",
+      "modelPlan": {
+        "steps": [
+          {
+            "draw": [
+              [
+                "sequence",
+                [
+                  "Monday",
+                  "Tuesday",
+                  "Wednesday",
+                  "Thursday",
+                  "Friday",
+                  "Saturday",
+                  "Sunday"
+                ],
+                3,
+                "Start",
+                3,
+                6,
+                "Selected"
+              ]
+            ],
+            "say": "Here are the days of the week in order, with the range from Thursday through Sunday highlighted."
+          }
+        ]
+      }
+    },
+    {
+      "id": "left-search",
+      "prompt": "Draw one binary search step looking for 5 in [1, 3, 5, 7, 9, 11, 13]. Mark the midpoint and the values still in the search after that comparison.",
+      "model": "google/gemma-4-12B-it-qat-q4_0-gguf:Q4_0",
+      "calls": 1,
+      "firstSceneMs": 87279,
+      "observation": "The caption selected 1, 3 and 5. The hand-placed frame stopped at x=220, the left edge of the cell for 5.",
+      "screenshot": "left-search-before.png",
+      "modelPlan": {
+        "steps": [
+          {
+            "draw": [
+              [
+                "box",
+                100,
+                180,
+                360,
+                60
+              ],
+              [
+                "box",
+                100,
+                180,
+                40,
+                40
+              ],
+              [
+                "text",
+                115,
+                190,
+                "1"
+              ],
+              [
+                "box",
+                160,
+                180,
+                40,
+                40
+              ],
+              [
+                "text",
+                175,
+                190,
+                "3"
+              ],
+              [
+                "box",
+                220,
+                180,
+                40,
+                40
+              ],
+              [
+                "text",
+                235,
+                190,
+                "5"
+              ],
+              [
+                "box",
+                280,
+                180,
+                40,
+                40
+              ],
+              [
+                "text",
+                295,
+                190,
+                "7"
+              ],
+              [
+                "box",
+                340,
+                180,
+                40,
+                40
+              ],
+              [
+                "text",
+                355,
+                190,
+                "9"
+              ],
+              [
+                "box",
+                400,
+                180,
+                40,
+                40
+              ],
+              [
+                "text",
+                415,
+                190,
+                "11"
+              ],
+              [
+                "box",
+                460,
+                180,
+                40,
+                40
+              ],
+              [
+                "text",
+                475,
+                190,
+                "13"
+              ],
+              [
+                "circle",
+                280,
+                200,
+                25
+              ],
+              [
+                "text",
+                255,
+                220,
+                "Midpoint"
+              ],
+              [
+                "box",
+                100,
+                170,
+                120,
+                80
+              ],
+              [
+                "text",
+                100,
+                150,
+                "New Search Range"
+              ],
+              [
+                "arrow",
+                300,
+                200,
+                250,
+                200
+              ]
+            ],
+            "say": "In the first step of binary search, we identify the midpoint of the list, which is 7. Since 5 is less than 7, the search space is narrowed to the left half: [1, 3, 5]."
+          }
+        ]
+      }
+    }
+  ],
+  "intermediateTrials": [
+    {
+      "id": "search",
+      "calls": 1,
+      "firstSceneMs": 122138,
+      "attempts": [
+        {
+          "steps": [
+            {
+              "draw": [
+                [
+                  "box",
+                  45,
+                  150,
+                  40,
+                  40
+                ],
+                [
+                  "text",
+                  50,
+                  150,
+                  "2"
+                ],
+                [
+                  "box",
+                  125,
+                  150,
+                  40,
+                  40
+                ],
+                [
+                  "text",
+                  130,
+                  150,
+                  "4"
+                ],
+                [
+                  "box",
+                  205,
+                  150,
+                  40,
+                  40
+                ],
+                [
+                  "text",
+                  210,
+                  150,
+                  "6"
+                ],
+                [
+                  "box",
+                  275,
+                  150,
+                  60,
+                  40
+                ],
+                [
+                  "text",
+                  280,
+                  150,
+                  "8"
+                ],
+                [
+                  "box",
+                  355,
+                  150,
+                  40,
+                  40
+                ],
+                [
+                  "text",
+                  360,
+                  150,
+                  "10"
+                ],
+                [
+                  "box",
+                  430,
+                  150,
+                  40,
+                  40
+                ],
+                [
+                  "text",
+                  435,
+                  150,
+                  "12"
+                ],
+                [
+                  "box",
+                  505,
+                  150,
+                  40,
+                  40
+                ],
+                [
+                  "text",
+                  510,
+                  150,
+                  "14"
+                ],
+                [
+                  "box",
+                  265,
+                  130,
+                  80,
+                  80
+                ],
+                [
+                  "text",
+                  270,
+                  135,
+                  "Midpoint"
+                ],
+                [
+                  "arrow",
+                  300,
+                  190,
+                  380,
+                  190
+                ],
+                [
+                  "box",
+                  340,
+                  130,
+                  160,
+                  80
+                ],
+                [
+                  "text",
+                  345,
+                  135,
+                  "Next Step"
+                ],
+                [
+                  "path",
+                  [
+                    [
+                      340,
+                      170
+                    ],
+                    [
+                      540,
+                      170
+                    ]
+                  ]
+                ]
+              ],
+              "say": "The midpoint of the list is 8. Since the target value 10 is greater than 8, we eliminate the left half and focus on the remaining range [10, 12, 14]."
+            }
+          ]
+        }
+      ],
+      "observation": "Failed. The caption kept [10,12,14], but the Next Step box ended at x=500, before the cell for 14 at x=505. The native guard was subsequently widened to include path strokes and range intent in the request or caption."
+    },
+    {
+      "id": "weekdays",
+      "calls": 1,
+      "firstSceneMs": 73166,
+      "attempts": [
+        {
+          "steps": [
+            {
+              "draw": [
+                [
+                  "sequence",
+                  [
+                    "Monday",
+                    "Tuesday",
+                    "Wednesday",
+                    "Thursday",
+                    "Friday",
+                    "Saturday",
+                    "Sunday"
+                  ],
+                  3,
+                  "Start",
+                  3,
+                  6,
+                  "Highlighted"
+                ]
+              ],
+              "say": "Here is the sequence of the days of the week, with Thursday through Sunday highlighted."
+            }
+          ]
+        }
+      ],
+      "observation": "Passed. The column bracket covered the fourth through seventh cells."
+    },
+    {
+      "id": "left-search",
+      "calls": 2,
+      "firstSceneMs": 192813,
+      "attempts": [
+        {
+          "steps": [
+            {
+              "draw": [
+                [
+                  "box",
+                  108,
+                  140,
+                  60,
+                  40
+                ],
+                [
+                  "text",
+                  110,
+                  145,
+                  "1"
+                ],
+                [
+                  "box",
+                  168,
+                  140,
+                  60,
+                  40
+                ],
+                [
+                  "text",
+                  170,
+                  145,
+                  "3"
+                ],
+                [
+                  "box",
+                  228,
+                  140,
+                  60,
+                  40
+                ],
+                [
+                  "text",
+                  230,
+                  145,
+                  "5"
+                ],
+                [
+                  "box",
+                  288,
+                  140,
+                  60,
+                  40
+                ],
+                [
+                  "text",
+                  290,
+                  145,
+                  "7"
+                ],
+                [
+                  "box",
+                  348,
+                  140,
+                  60,
+                  40
+                ],
+                [
+                  "text",
+                  350,
+                  145,
+                  "9"
+                ],
+                [
+                  "box",
+                  408,
+                  140,
+                  60,
+                  40
+                ],
+                [
+                  "text",
+                  410,
+                  145,
+                  "11"
+                ],
+                [
+                  "box",
+                  468,
+                  140,
+                  60,
+                  40
+                ],
+                [
+                  "text",
+                  470,
+                  145,
+                  "13"
+                ],
+                [
+                  "box",
+                  108,
+                  130,
+                  360,
+                  10
+                ],
+                [
+                  "arrow",
+                  108,
+                  130,
+                  468,
+                  130
+                ],
+                [
+                  "box",
+                  108,
+                  130,
+                  360,
+                  10
+                ],
+                [
+                  "box",
+                  288,
+                  130,
+                  60,
+                  60
+                ],
+                [
+                  "text",
+                  288,
+                  115,
+                  "Midpoint"
+                ],
+                [
+                  "box",
+                  108,
+                  130,
+                  360,
+                  10
+                ],
+                [
+                  "box",
+                  108,
+                  130,
+                  360,
+                  60
+                ],
+                [
+                  "text",
+                  108,
+                  190,
+                  "Search Range"
+                ],
+                [
+                  "box",
+                  108,
+                  120,
+                  360,
+                  10
+                ],
+                [
+                  "arrow",
+                  108,
+                  130,
+                  468,
+                  130
+                ]
+              ],
+              "say": "In the first step of binary search for 5, the midpoint of the list is identified as 7. Since 5 is less than 7, the search space is narrowed to the left side: [1, 3, 5]."
+            }
+          ]
+        },
+        {
+          "steps": [
+            {
+              "draw": [
+                [
+                  "sequence",
+                  [
+                    "1",
+                    "3",
+                    "5",
+                    "7",
+                    "9",
+                    "11",
+                    "13"
+                  ],
+                  3,
+                  "Midpoint",
+                  0,
+                  2,
+                  "Search Space"
+                ]
+              ],
+              "say": "In the first step of binary search for 5, the midpoint of the list is identified as 7. Since 5 is less than 7, the search space is narrowed to the left side: [1, 3, 5]."
+            }
+          ]
+        }
+      ],
+      "observation": "Passed after one constrained repair. The bracket covered the first three cells, with focus on 7."
+    }
+  ]
+}

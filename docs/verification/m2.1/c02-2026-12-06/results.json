@@ -1,0 +1,1878 @@
+{
+  "date": "2026-12-06",
+  "sourceHead": "55686e5 plus local C02 changes",
+  "debugExeSHA256": "655A2F6EF41117FF22BD48729A2224877B4A054CCC91E6FEA5D5C2EC76619C93",
+  "runtime": "Windows Debug, cached Gemma 4 12B IT QAT Q4_0, llama.cpp b12024 CUDA, 32768 context, isolated muted profile, localhost only.",
+  "measurement": "Seconds from ordinary chat Send to first visible canvas geometry.",
+  "ctest": {
+    "debugPassed": 282,
+    "releasePassed": 282
+  },
+  "cases": [
+    {
+      "id": "search",
+      "prompt": "Draw one binary search step looking for 10 in [2, 4, 6, 8, 10, 12, 14]. Show the midpoint and which values remain after comparing it with 10.",
+      "assessment": {
+        "id": "search",
+        "seconds": 19.207,
+        "calls": 1,
+        "caption": "In the first step of binary search, we find the midpoint of the sorted list, which is 8. Since the target value 10 is greater than 8, we eliminate the left half and keep the remaining values on the right.",
+        "pass": true,
+        "actual": [
+          "10",
+          "12",
+          "14"
+        ]
+      },
+      "canvas": {
+        "id": "search",
+        "model": "google/gemma-4-12B-it-qat-q4_0-gguf:Q4_0",
+        "start": 1796575111806,
+        "visibleMs": 19207,
+        "seconds": 19.823,
+        "calls": 1,
+        "scene": {
+          "visible": "visible",
+          "step": "Step 1 of 1",
+          "caption": "In the first step of binary search, we find the midpoint of the sorted list, which is 8. Since the target value 10 is greater than 8, we eliminate the left half and keep the remaining values on the right.",
+          "lines": 3,
+          "circles": 0,
+          "arrows": 1,
+          "labels": [
+            "2",
+            "4",
+            "6",
+            "8",
+            "10",
+            "12",
+            "14",
+            "Midpoint",
+            "Remaining"
+          ],
+          "rotatable": false
+        },
+        "contents": "<rect class=\"highlight\" rx=\"6\" x=\"155\" y=\"145\" width=\"38\" height=\"44\"></rect><rect class=\"highlight\" rx=\"6\" x=\"193\" y=\"145\" width=\"38\" height=\"44\"></rect><rect class=\"highlight\" rx=\"6\" x=\"231\" y=\"145\" width=\"38\" height=\"44\"></rect><rect class=\"highlight\" rx=\"6\" x=\"269\" y=\"145\" width=\"38\" height=\"44\"></rect><rect class=\"highlight\" rx=\"6\" x=\"307\" y=\"145\" width=\"38\" height=\"44\"></rect><rect class=\"highlight\" rx=\"6\" x=\"345\" y=\"145\" width=\"38\" height=\"44\"></rect><rect class=\"highlight\" rx=\"6\" x=\"383\" y=\"145\" width=\"38\" height=\"44\"></rect><line class=\"arrow\" marker-end=\"url(#arrowhead)\" x1=\"288\" y1=\"110\" x2=\"288\" y2=\"142\"></line><line class=\"line\" x1=\"307\" y1=\"196\" x2=\"307\" y2=\"208\"></line><line class=\"line\" x1=\"307\" y1=\"208\" x2=\"421\" y2=\"208\"></line><line class=\"line\" x1=\"421\" y1=\"208\" x2=\"421\" y2=\"196\"></line><text x=\"168.5\" y=\"157\">2</text><text x=\"206.5\" y=\"157\">4</text><text x=\"244.5\" y=\"157\">6</text><text x=\"282.5\" y=\"157\">8</text><text x=\"315\" y=\"157\">10</text><text x=\"353\" y=\"157\">12</text><text x=\"391\" y=\"157\">14</text><text x=\"244\" y=\"85\">Midpoint</text><text x=\"314.5\" y=\"218\">Remaining</text>",
+        "steps": [
+          {
+            "caption": "In the first step of binary search, we find the midpoint of the sorted list, which is 8. Since the target value 10 is greater than 8, we eliminate the left half and keep the remaining values on the right.",
+            "shapes": [
+              {
+                "tag": "rect",
+                "bounds": {
+                  "x": 155,
+                  "y": 145,
+                  "width": 38,
+                  "height": 44
+                },
+                "attrs": {
+                  "class": "highlight",
+                  "rx": "6",
+                  "x": "155",
+                  "y": "145",
+                  "width": "38",
+                  "height": "44"
+                },
+                "text": ""
+              },
+              {
+                "tag": "rect",
+                "bounds": {
+                  "x": 193,
+                  "y": 145,
+                  "width": 38,
+                  "height": 44
+                },
+                "attrs": {
+                  "class": "highlight",
+                  "rx": "6",
+                  "x": "193",
+                  "y": "145",
+                  "width": "38",
+                  "height": "44"
+                },
+                "text": ""
+              },
+              {
+                "tag": "rect",
+                "bounds": {
+                  "x": 231,
+                  "y": 145,
+                  "width": 38,
+                  "height": 44
+                },
+                "attrs": {
+                  "class": "highlight",
+                  "rx": "6",
+                  "x": "231",
+                  "y": "145",
+                  "width": "38",
+                  "height": "44"
+                },
+                "text": ""
+              },
+              {
+                "tag": "rect",
+                "bounds": {
+                  "x": 269,
+                  "y": 145,
+                  "width": 38,
+                  "height": 44
+                },
+                "attrs": {
+                  "class": "highlight",
+                  "rx": "6",
+                  "x": "269",
+                  "y": "145",
+                  "width": "38",
+                  "height": "44"
+                },
+                "text": ""
+              },
+              {
+                "tag": "rect",
+                "bounds": {
+                  "x": 307,
+                  "y": 145,
+                  "width": 38,
+                  "height": 44
+                },
+                "attrs": {
+                  "class": "highlight",
+                  "rx": "6",
+                  "x": "307",
+                  "y": "145",
+                  "width": "38",
+                  "height": "44"
+                },
+                "text": ""
+              },
+              {
+                "tag": "rect",
+                "bounds": {
+                  "x": 345,
+                  "y": 145,
+                  "width": 38,
+                  "height": 44
+                },
+                "attrs": {
+                  "class": "highlight",
+                  "rx": "6",
+                  "x": "345",
+                  "y": "145",
+                  "width": "38",
+                  "height": "44"
+                },
+                "text": ""
+              },
+              {
+                "tag": "rect",
+                "bounds": {
+                  "x": 383,
+                  "y": 145,
+                  "width": 38,
+                  "height": 44
+                },
+                "attrs": {
+                  "class": "highlight",
+                  "rx": "6",
+                  "x": "383",
+                  "y": "145",
+                  "width": "38",
+                  "height": "44"
+                },
+                "text": ""
+              },
+              {
+                "tag": "line",
+                "bounds": {
+                  "x": 288,
+                  "y": 110,
+                  "width": 0,
+                  "height": 32
+                },
+                "attrs": {
+                  "class": "arrow",
+                  "marker-end": "url(#arrowhead)",
+                  "x1": "288",
+                  "y1": "110",
+                  "x2": "288",
+                  "y2": "142"
+                },
+                "text": ""
+              },
+              {
+                "tag": "line",
+                "bounds": {
+                  "x": 307,
+                  "y": 196,
+                  "width": 0,
+                  "height": 12
+                },
+                "attrs": {
+                  "class": "line",
+                  "x1": "307",
+                  "y1": "196",
+                  "x2": "307",
+                  "y2": "208"
+                },
+                "text": ""
+              },
+              {
+                "tag": "line",
+                "bounds": {
+                  "x": 307,
+                  "y": 208,
+                  "width": 114,
+                  "height": 0
+                },
+                "attrs": {
+                  "class": "line",
+                  "x1": "307",
+                  "y1": "208",
+                  "x2": "421",
+                  "y2": "208"
+                },
+                "text": ""
+              },
+              {
+                "tag": "line",
+                "bounds": {
+                  "x": 421,
+                  "y": 196,
+                  "width": 0,
+                  "height": 12
+                },
+                "attrs": {
+                  "class": "line",
+                  "x1": "421",
+                  "y1": "208",
+                  "x2": "421",
+                  "y2": "196"
+                },
+                "text": ""
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 168.5,
+                  "y": 156.99998474121094,
+                  "width": 10.68185043334961,
+                  "height": 21.363679885864258
+                },
+                "attrs": {
+                  "x": "168.5",
+                  "y": "157"
+                },
+                "text": "2"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 206.5,
+                  "y": 156.99998474121094,
+                  "width": 10.681839942932129,
+                  "height": 21.363679885864258
+                },
+                "attrs": {
+                  "x": "206.5",
+                  "y": "157"
+                },
+                "text": "4"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 244.5,
+                  "y": 156.99998474121094,
+                  "width": 10.681839942932129,
+                  "height": 21.363679885864258
+                },
+                "attrs": {
+                  "x": "244.5",
+                  "y": "157"
+                },
+                "text": "6"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 282.5,
+                  "y": 156.99998474121094,
+                  "width": 10.681839942932129,
+                  "height": 21.363679885864258
+                },
+                "attrs": {
+                  "x": "282.5",
+                  "y": "157"
+                },
+                "text": "8"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 315,
+                  "y": 156.99998474121094,
+                  "width": 21.228050231933594,
+                  "height": 21.363679885864258
+                },
+                "attrs": {
+                  "x": "315",
+                  "y": "157"
+                },
+                "text": "10"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 353,
+                  "y": 156.99998474121094,
+                  "width": 21.228029251098633,
+                  "height": 21.363679885864258
+                },
+                "attrs": {
+                  "x": "353",
+                  "y": "157"
+                },
+                "text": "12"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 391,
+                  "y": 156.99998474121094,
+                  "width": 21.228071212768555,
+                  "height": 21.363679885864258
+                },
+                "attrs": {
+                  "x": "391",
+                  "y": "157"
+                },
+                "text": "14"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 244,
+                  "y": 85,
+                  "width": 84.50531005859375,
+                  "height": 21.36367416381836
+                },
+                "attrs": {
+                  "x": "244",
+                  "y": "85"
+                },
+                "text": "Midpoint"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 314.5,
+                  "y": 217.99998474121094,
+                  "width": 94.92650604248047,
+                  "height": 21.363679885864258
+                },
+                "attrs": {
+                  "x": "314.5",
+                  "y": "218"
+                },
+                "text": "Remaining"
+              }
+            ]
+          }
+        ],
+        "rotated": null
+      },
+      "modelOutput": [
+        "{\"steps\":[{\"draw\":[[\"sequence\",[\"2\", \"4\", \"6\", \"8\", \"10\", \"12\", \"14\"],3,\"Midpoint\",4,6,\"Remaining\"]], \"say\":\"In the first step of binary search, we find the midpoint of the sorted list, which is 8. Since the target value 10 is greater than 8, we eliminate the left half and keep the remaining values on the right.\"}]}"
+      ]
+    },
+    {
+      "id": "cycle",
+      "prompt": "Draw the water cycle in one step. Label evaporation, condensation and precipitation and show how water returns to the starting body of water.",
+      "assessment": {
+        "id": "cycle",
+        "seconds": 25.137,
+        "calls": 1,
+        "caption": "The water cycle illustrates how water moves between the Earth's surface and the atmosphere through evaporation, condensation, and precipitation.",
+        "arrows": 2,
+        "labels": [
+          "Ocean",
+          "Evaporation",
+          "Condensation",
+          "Precipitation"
+        ],
+        "pass": false,
+        "details": "Two arrows run between the ocean and cloud; the evaporation, condensation, and precipitation stages are not connected in a complete cycle."
+      },
+      "canvas": {
+        "id": "cycle",
+        "model": "google/gemma-4-12B-it-qat-q4_0-gguf:Q4_0",
+        "start": 1796575132043,
+        "visibleMs": 25137,
+        "seconds": 25.713,
+        "calls": 1,
+        "scene": {
+          "visible": "visible",
+          "step": "Step 1 of 1",
+          "caption": "The water cycle illustrates how water moves between the Earth's surface and the atmosphere through evaporation, condensation, and precipitation.",
+          "lines": 0,
+          "circles": 3,
+          "arrows": 2,
+          "labels": [
+            "Ocean",
+            "Evaporation",
+            "Condensation",
+            "Precipitation"
+          ],
+          "rotatable": false
+        },
+        "contents": "<rect class=\"highlight\" rx=\"6\" x=\"80\" y=\"290\" width=\"416\" height=\"50\"></rect><line class=\"arrow\" marker-end=\"url(#arrowhead)\" x1=\"200\" y1=\"290\" x2=\"200\" y2=\"180\"></line><circle class=\"circle\" cx=\"150\" cy=\"80\" r=\"40\"></circle><circle class=\"circle\" cx=\"200\" cy=\"70\" r=\"50\"></circle><circle class=\"circle\" cx=\"250\" cy=\"80\" r=\"40\"></circle><line class=\"arrow\" marker-end=\"url(#arrowhead)\" x1=\"250\" y1=\"120\" x2=\"250\" y2=\"290\"></line><text x=\"180\" y=\"310\">Ocean</text><text x=\"210\" y=\"200\">Evaporation</text><text x=\"140\" y=\"40\">Condensation</text><text x=\"260\" y=\"200\">Precipitation</text>",
+        "steps": [
+          {
+            "caption": "The water cycle illustrates how water moves between the Earth's surface and the atmosphere through evaporation, condensation, and precipitation.",
+            "shapes": [
+              {
+                "tag": "rect",
+                "bounds": {
+                  "x": 80,
+                  "y": 290,
+                  "width": 416,
+                  "height": 50
+                },
+                "attrs": {
+                  "class": "highlight",
+                  "rx": "6",
+                  "x": "80",
+                  "y": "290",
+                  "width": "416",
+                  "height": "50"
+                },
+                "text": ""
+              },
+              {
+                "tag": "line",
+                "bounds": {
+                  "x": 200,
+                  "y": 180,
+                  "width": 0,
+                  "height": 110
+                },
+                "attrs": {
+                  "class": "arrow",
+                  "marker-end": "url(#arrowhead)",
+                  "x1": "200",
+                  "y1": "290",
+                  "x2": "200",
+                  "y2": "180"
+                },
+                "text": ""
+              },
+              {
+                "tag": "circle",
+                "bounds": {
+                  "x": 110,
+                  "y": 40,
+                  "width": 80,
+                  "height": 80
+                },
+                "attrs": {
+                  "class": "circle",
+                  "cx": "150",
+                  "cy": "80",
+                  "r": "40"
+                },
+                "text": ""
+              },
+              {
+                "tag": "circle",
+                "bounds": {
+                  "x": 150,
+                  "y": 20,
+                  "width": 100,
+                  "height": 100
+                },
+                "attrs": {
+                  "class": "circle",
+                  "cx": "200",
+                  "cy": "70",
+                  "r": "50"
+                },
+                "text": ""
+              },
+              {
+                "tag": "circle",
+                "bounds": {
+                  "x": 210,
+                  "y": 40,
+                  "width": 80,
+                  "height": 80
+                },
+                "attrs": {
+                  "class": "circle",
+                  "cx": "250",
+                  "cy": "80",
+                  "r": "40"
+                },
+                "text": ""
+              },
+              {
+                "tag": "line",
+                "bounds": {
+                  "x": 250,
+                  "y": 120,
+                  "width": 0,
+                  "height": 170
+                },
+                "attrs": {
+                  "class": "arrow",
+                  "marker-end": "url(#arrowhead)",
+                  "x1": "250",
+                  "y1": "120",
+                  "x2": "250",
+                  "y2": "290"
+                },
+                "text": ""
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 180,
+                  "y": 310,
+                  "width": 52.7119255065918,
+                  "height": 20.83201026916504
+                },
+                "attrs": {
+                  "x": "180",
+                  "y": "310"
+                },
+                "text": "Ocean"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 210.00001525878906,
+                  "y": 200,
+                  "width": 115.95472717285156,
+                  "height": 20.832029342651367
+                },
+                "attrs": {
+                  "x": "210",
+                  "y": "200"
+                },
+                "text": "Evaporation"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 140,
+                  "y": 40,
+                  "width": 126.48565673828125,
+                  "height": 20.832029342651367
+                },
+                "attrs": {
+                  "x": "140",
+                  "y": "40"
+                },
+                "text": "Condensation"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 260,
+                  "y": 200,
+                  "width": 137.03567504882812,
+                  "height": 20.832029342651367
+                },
+                "attrs": {
+                  "x": "260",
+                  "y": "200"
+                },
+                "text": "Precipitation"
+              }
+            ]
+          }
+        ],
+        "rotated": null
+      },
+      "modelOutput": [
+        "{\n  \"steps\": [\n    {\n      \"draw\": [\n        [\"box\", 80, 290, 416, 50],\n        [\"text\", 180, 310, \"Ocean\"],\n        [\"arrow\", 200, 290, 200, 180],\n        [\"text\", 210, 200, \"Evaporation\"],\n        [\"circle\", 150, 80, 40],\n        [\"circle\", 200, 70, 50],\n        [\"circle\", 250, 80, 40],\n        [\"text\", 140, 40, \"Condensation\"],\n        [\"arrow\", 250, 120, 250, 290],\n        [\"text\", 260, 200, \"Precipitation\"]\n      ],\n      \"say\": \"The water cycle illustrates how water moves between the Earth's surface and the atmosphere through evaporation, condensation, and precipitation.\"\n    }\n  ]\n}"
+      ]
+    },
+    {
+      "id": "prism",
+      "prompt": "Draw a rotatable 3D triangular prism, tilted so I can see both triangular ends. Explain how the ends connect.",
+      "assessment": {
+        "id": "prism",
+        "seconds": 25.085,
+        "calls": 1,
+        "caption": "A triangular prism is formed by connecting two identical triangular faces with three rectangular sides. Each vertex of the top triangle is connected to its corresponding vertex on the bottom triangle, creating the vertical edges.",
+        "span": [
+          4.949747468305873,
+          4.427981967542962
+        ],
+        "edges": 9,
+        "rotates": true,
+        "pass": false,
+        "details": "Correct rotatable topology, but the prism is only about 5 by 4 units and unreadable."
+      },
+      "canvas": {
+        "id": "prism",
+        "model": "google/gemma-4-12B-it-qat-q4_0-gguf:Q4_0",
+        "start": 1796575158150,
+        "visibleMs": 25085,
+        "seconds": 26.272,
+        "calls": 1,
+        "scene": {
+          "visible": "visible",
+          "step": "Step 1 of 1",
+          "caption": "A triangular prism is formed by connecting two identical triangular faces with three rectangular sides. Each vertex of the top triangle is connected to its corresponding vertex on the bottom triangle, creating the vertical edges.",
+          "lines": 9,
+          "circles": 0,
+          "arrows": 3,
+          "labels": [
+            "X",
+            "Y",
+            "Z"
+          ],
+          "rotatable": true
+        },
+        "contents": "<line class=\"line\" x1=\"290.8284271247462\" y1=\"176\" x2=\"288.70710678118655\" y2=\"175.5537759691949\"></line><line class=\"line\" x1=\"288.70710678118655\" y1=\"175.5537759691949\" x2=\"288.70710678118655\" y2=\"178.56754437436476\"></line><line class=\"line\" x1=\"288.70710678118655\" y1=\"178.56754437436476\" x2=\"290.8284271247462\" y2=\"176\"></line><line class=\"line\" x1=\"288\" y1=\"174.5857864376269\" x2=\"285.87867965644034\" y2=\"174.1395624068218\"></line><line class=\"line\" x1=\"285.87867965644034\" y1=\"174.1395624068218\" x2=\"285.87867965644034\" y2=\"177.15333081199165\"></line><line class=\"line\" x1=\"285.87867965644034\" y1=\"177.15333081199165\" x2=\"288\" y2=\"174.5857864376269\"></line><line class=\"line\" x1=\"290.8284271247462\" y1=\"176\" x2=\"288\" y2=\"174.5857864376269\"></line><line class=\"line\" x1=\"288.70710678118655\" y1=\"175.5537759691949\" x2=\"285.87867965644034\" y2=\"174.1395624068218\"></line><line class=\"line\" x1=\"288.70710678118655\" y1=\"178.56754437436476\" x2=\"285.87867965644034\" y2=\"177.15333081199165\"></line><line class=\"arrow\" marker-end=\"url(#arrowhead)\" x1=\"288\" y1=\"176\" x2=\"290.050609665441\" y2=\"174.9746951672795\"></line><line class=\"arrow\" marker-end=\"url(#arrowhead)\" x1=\"288\" y1=\"176\" x2=\"288\" y2=\"173.48852632902512\"></line><line class=\"arrow\" marker-end=\"url(#arrowhead)\" x1=\"288\" y1=\"176\" x2=\"290.050609665441\" y2=\"177.0253048327205\"></line><text x=\"292.050609665441\" y=\"174.9746951672795\">X</text><text x=\"290\" y=\"173.48852632902512\">Y</text><text x=\"292.050609665441\" y=\"177.0253048327205\">Z</text>",
+        "steps": [
+          {
+            "caption": "A triangular prism is formed by connecting two identical triangular faces with three rectangular sides. Each vertex of the top triangle is connected to its corresponding vertex on the bottom triangle, creating the vertical edges.",
+            "shapes": [
+              {
+                "tag": "line",
+                "bounds": {
+                  "x": 288.70709228515625,
+                  "y": 175.55377197265625,
+                  "width": 2.121337890625,
+                  "height": 0.44622802734375
+                },
+                "attrs": {
+                  "class": "line",
+                  "x1": "290.8284271247462",
+                  "y1": "176",
+                  "x2": "288.70710678118655",
+                  "y2": "175.5537759691949"
+                },
+                "text": ""
+              },
+              {
+                "tag": "line",
+                "bounds": {
+                  "x": 288.70709228515625,
+                  "y": 175.55377197265625,
+                  "width": 0,
+                  "height": 3.0137786865234375
+                },
+                "attrs": {
+                  "class": "line",
+                  "x1": "288.70710678118655",
+                  "y1": "175.5537759691949",
+                  "x2": "288.70710678118655",
+                  "y2": "178.56754437436476"
+                },
+                "text": ""
+              },
+              {
+                "tag": "line",
+                "bounds": {
+                  "x": 288.70709228515625,
+                  "y": 176,
+                  "width": 2.121337890625,
+                  "height": 2.5675506591796875
+                },
+                "attrs": {
+                  "class": "line",
+                  "x1": "288.70710678118655",
+                  "y1": "178.56754437436476",
+                  "x2": "290.8284271247462",
+                  "y2": "176"
+                },
+                "text": ""
+              },
+              {
+                "tag": "line",
+                "bounds": {
+                  "x": 285.8786926269531,
+                  "y": 174.13955688476562,
+                  "width": 2.121307373046875,
+                  "height": 0.44622802734375
+                },
+                "attrs": {
+                  "class": "line",
+                  "x1": "288",
+                  "y1": "174.5857864376269",
+                  "x2": "285.87867965644034",
+                  "y2": "174.1395624068218"
+                },
+                "text": ""
+              },
+              {
+                "tag": "line",
+                "bounds": {
+                  "x": 285.8786926269531,
+                  "y": 174.13955688476562,
+                  "width": 0,
+                  "height": 3.0137786865234375
+                },
+                "attrs": {
+                  "class": "line",
+                  "x1": "285.87867965644034",
+                  "y1": "174.1395624068218",
+                  "x2": "285.87867965644034",
+                  "y2": "177.15333081199165"
+                },
+                "text": ""
+              },
+              {
+                "tag": "line",
+                "bounds": {
+                  "x": 285.8786926269531,
+                  "y": 174.58578491210938,
+                  "width": 2.121307373046875,
+                  "height": 2.5675506591796875
+                },
+                "attrs": {
+                  "class": "line",
+                  "x1": "285.87867965644034",
+                  "y1": "177.15333081199165",
+                  "x2": "288",
+                  "y2": "174.5857864376269"
+                },
+                "text": ""
+              },
+              {
+                "tag": "line",
+                "bounds": {
+                  "x": 288,
+                  "y": 174.58578491210938,
+                  "width": 2.82843017578125,
+                  "height": 1.414215087890625
+                },
+                "attrs": {
+                  "class": "line",
+                  "x1": "290.8284271247462",
+                  "y1": "176",
+                  "x2": "288",
+                  "y2": "174.5857864376269"
+                },
+                "text": ""
+              },
+              {
+                "tag": "line",
+                "bounds": {
+                  "x": 285.8786926269531,
+                  "y": 174.13955688476562,
+                  "width": 2.828399658203125,
+                  "height": 1.414215087890625
+                },
+                "attrs": {
+                  "class": "line",
+                  "x1": "288.70710678118655",
+                  "y1": "175.5537759691949",
+                  "x2": "285.87867965644034",
+                  "y2": "174.1395624068218"
+                },
+                "text": ""
+              },
+              {
+                "tag": "line",
+                "bounds": {
+                  "x": 285.8786926269531,
+                  "y": 177.15333557128906,
+                  "width": 2.828399658203125,
+                  "height": 1.414215087890625
+                },
+                "attrs": {
+                  "class": "line",
+                  "x1": "288.70710678118655",
+                  "y1": "178.56754437436476",
+                  "x2": "285.87867965644034",
+                  "y2": "177.15333081199165"
+                },
+                "text": ""
+              },
+              {
+                "tag": "line",
+                "bounds": {
+                  "x": 288,
+                  "y": 174.97470092773438,
+                  "width": 2.05059814453125,
+                  "height": 1.025299072265625
+                },
+                "attrs": {
+                  "class": "arrow",
+                  "marker-end": "url(#arrowhead)",
+                  "x1": "288",
+                  "y1": "176",
+                  "x2": "290.050609665441",
+                  "y2": "174.9746951672795"
+                },
+                "text": ""
+              },
+              {
+                "tag": "line",
+                "bounds": {
+                  "x": 288,
+                  "y": 173.488525390625,
+                  "width": 0,
+                  "height": 2.511474609375
+                },
+                "attrs": {
+                  "class": "arrow",
+                  "marker-end": "url(#arrowhead)",
+                  "x1": "288",
+                  "y1": "176",
+                  "x2": "288",
+                  "y2": "173.48852632902512"
+                },
+                "text": ""
+              },
+              {
+                "tag": "line",
+                "bounds": {
+                  "x": 288,
+                  "y": 176,
+                  "width": 2.05059814453125,
+                  "height": 1.025299072265625
+                },
+                "attrs": {
+                  "class": "arrow",
+                  "marker-end": "url(#arrowhead)",
+                  "x1": "288",
+                  "y1": "176",
+                  "x2": "290.050609665441",
+                  "y2": "177.0253048327205"
+                },
+                "text": ""
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 292.05059814453125,
+                  "y": 174.97470092773438,
+                  "width": 10.681839942932129,
+                  "height": 21.363679885864258
+                },
+                "attrs": {
+                  "x": "292.050609665441",
+                  "y": "174.9746951672795"
+                },
+                "text": "X"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 288.6647644042969,
+                  "y": 173.488525390625,
+                  "width": 12.017069816589355,
+                  "height": 21.363679885864258
+                },
+                "attrs": {
+                  "x": "290",
+                  "y": "173.48852632902512"
+                },
+                "text": "Y"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 292.05059814453125,
+                  "y": 177.02529907226562,
+                  "width": 10.681839942932129,
+                  "height": 21.363679885864258
+                },
+                "attrs": {
+                  "x": "292.050609665441",
+                  "y": "177.0253048327205"
+                },
+                "text": "Z"
+              }
+            ]
+          }
+        ],
+        "rotated": "<line class=\"line\" x1=\"290.7320508075689\" y1=\"175.63397459621555\" x2=\"289.2320508075689\" y2=\"175.42612849930728\"></line><line class=\"line\" x1=\"289.2320508075689\" y1=\"175.42612849930728\" x2=\"289.2320508075689\" y2=\"178.43989690447714\"></line><line class=\"line\" x1=\"289.2320508075689\" y1=\"178.43989690447714\" x2=\"290.7320508075689\" y2=\"175.63397459621555\"></line><line class=\"line\" x1=\"287.2679491924311\" y1=\"174.63397459621555\" x2=\"285.7679491924311\" y2=\"174.42612849930728\"></line><line class=\"line\" x1=\"285.7679491924311\" y1=\"174.42612849930728\" x2=\"285.7679491924311\" y2=\"177.43989690447714\"></line><line class=\"line\" x1=\"285.7679491924311\" y1=\"177.43989690447714\" x2=\"287.2679491924311\" y2=\"174.63397459621555\"></line><line class=\"line\" x1=\"290.7320508075689\" y1=\"175.63397459621555\" x2=\"287.2679491924311\" y2=\"174.63397459621555\"></line><line class=\"line\" x1=\"289.2320508075689\" y1=\"175.42612849930728\" x2=\"285.7679491924311\" y2=\"174.42612849930728\"></line><line class=\"line\" x1=\"289.2320508075689\" y1=\"178.43989690447714\" x2=\"285.7679491924311\" y2=\"177.43989690447714\"></line><line class=\"arrow\" marker-end=\"url(#arrowhead)\" x1=\"288\" y1=\"176\" x2=\"289.45\" y2=\"174.74426316451257\"></line><line class=\"arrow\" marker-end=\"url(#arrowhead)\" x1=\"288\" y1=\"176\" x2=\"288\" y2=\"173.48852632902512\"></line><line class=\"arrow\" marker-end=\"url(#arrowhead)\" x1=\"288\" y1=\"176\" x2=\"290.51147367097485\" y2=\"176.725\"></line><text x=\"291.45\" y=\"174.74426316451257\">X</text><text x=\"290\" y=\"173.48852632902512\">Y</text><text x=\"292.51147367097485\" y=\"176.725\">Z</text>"
+      },
+      "modelOutput": [
+        "{\"steps\": [{\"draw\": [[\"mesh\", 288, 176, 2, 45, 30, true, [[1, 0, 1], [-0.5, 0.87, 1], [-0.5, -0.87, 1], [1, 0, -1], [-0.5, 0.87, -1], [-0.5, -0.87, -1]], [[0, 1], [1, 2], [2, 0], [3, 4], [4, 5], [5, 3], [0, 3], [1, 4], [2, 5]]]], \"say\": \"A triangular prism is formed by connecting two identical triangular faces with three rectangular sides. Each vertex of the top triangle is connected to its corresponding vertex on the bottom triangle, creating the vertical edges.\"}]}"
+      ]
+    },
+    {
+      "id": "clock",
+      "prompt": "Draw an analog clock showing exactly three o'clock. Explain how I can tell which hand is which.",
+      "assessment": {
+        "id": "clock",
+        "seconds": 21.725,
+        "calls": 1,
+        "caption": "The clock shows exactly three o'clock. You can distinguish the hands by their size: the hour hand is short and thick, while the minute hand is long and thin.",
+        "hands": [
+          {
+            "class": "line",
+            "x1": "288",
+            "y1": "176",
+            "x2": "288",
+            "y2": "80"
+          }
+        ],
+        "pass": false,
+        "details": "Minute hand is connected; the hour hand is a detached short rectangle near 3."
+      },
+      "canvas": {
+        "id": "clock",
+        "model": "google/gemma-4-12B-it-qat-q4_0-gguf:Q4_0",
+        "start": 1796575184832,
+        "visibleMs": 21725,
+        "seconds": 22.318,
+        "calls": 1,
+        "scene": {
+          "visible": "visible",
+          "step": "Step 1 of 1",
+          "caption": "The clock shows exactly three o'clock. You can distinguish the hands by their size: the hour hand is short and thick, while the minute hand is long and thin.",
+          "lines": 1,
+          "circles": 1,
+          "arrows": 0,
+          "labels": [
+            "12",
+            "3",
+            "6",
+            "9"
+          ],
+          "rotatable": false
+        },
+        "contents": "<circle class=\"circle\" cx=\"288\" cy=\"176\" r=\"100\"></circle><line class=\"line\" x1=\"288\" y1=\"176\" x2=\"288\" y2=\"80\"></line><rect class=\"highlight\" rx=\"6\" x=\"355\" y=\"168\" width=\"25\" height=\"16\"></rect><text x=\"270\" y=\"40\">12</text><text x=\"380\" y=\"160\">3</text><text x=\"270\" y=\"280\">6</text><text x=\"160\" y=\"160\">9</text>",
+        "steps": [
+          {
+            "caption": "The clock shows exactly three o'clock. You can distinguish the hands by their size: the hour hand is short and thick, while the minute hand is long and thin.",
+            "shapes": [
+              {
+                "tag": "circle",
+                "bounds": {
+                  "x": 188,
+                  "y": 76,
+                  "width": 200,
+                  "height": 200
+                },
+                "attrs": {
+                  "class": "circle",
+                  "cx": "288",
+                  "cy": "176",
+                  "r": "100"
+                },
+                "text": ""
+              },
+              {
+                "tag": "line",
+                "bounds": {
+                  "x": 288,
+                  "y": 80,
+                  "width": 0,
+                  "height": 96
+                },
+                "attrs": {
+                  "class": "line",
+                  "x1": "288",
+                  "y1": "176",
+                  "x2": "288",
+                  "y2": "80"
+                },
+                "text": ""
+              },
+              {
+                "tag": "rect",
+                "bounds": {
+                  "x": 355,
+                  "y": 168,
+                  "width": 25,
+                  "height": 16
+                },
+                "attrs": {
+                  "class": "highlight",
+                  "rx": "6",
+                  "x": "355",
+                  "y": "168",
+                  "width": "25",
+                  "height": "16"
+                },
+                "text": ""
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 270,
+                  "y": 40,
+                  "width": 21.569190979003906,
+                  "height": 20.832029342651367
+                },
+                "attrs": {
+                  "x": "270",
+                  "y": "40"
+                },
+                "text": "12"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 380,
+                  "y": 160,
+                  "width": 10.550044059753418,
+                  "height": 20.832029342651367
+                },
+                "attrs": {
+                  "x": "380",
+                  "y": "160"
+                },
+                "text": "3"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 270,
+                  "y": 280,
+                  "width": 11.02872085571289,
+                  "height": 20.832029342651367
+                },
+                "attrs": {
+                  "x": "270",
+                  "y": "280"
+                },
+                "text": "6"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 160,
+                  "y": 160,
+                  "width": 11.02872085571289,
+                  "height": 20.832029342651367
+                },
+                "attrs": {
+                  "x": "160",
+                  "y": "160"
+                },
+                "text": "9"
+              }
+            ]
+          }
+        ],
+        "rotated": null
+      },
+      "modelOutput": [
+        "{\n  \"steps\": [\n    {\n      \"draw\": [\n        [\"circle\", 288, 176, 100],\n        [\"text\", 270, 40, \"12\"],\n        [\"text\", 380, 160, \"3\"],\n        [\"text\", 270, 280, \"6\"],\n        [\"text\", 160, 160, \"9\"],\n        [\"line\", 288, 176, 288, 80],\n        [\"box\", 355, 168, 25, 16]\n      ],\n      \"say\": \"The clock shows exactly three o'clock. You can distinguish the hands by their size: the hour hand is short and thick, while the minute hand is long and thin.\"\n    }\n  ]\n}"
+      ]
+    },
+    {
+      "id": "sets",
+      "prompt": "Draw a Venn diagram for sets A and B that partly overlap. Put an X only in their intersection and explain what X means.",
+      "assessment": {
+        "id": "sets",
+        "seconds": 33.185,
+        "calls": 2,
+        "caption": "This Venn diagram shows two sets, A and B, with an X in their intersection representing elements common to both.",
+        "pass": true
+      },
+      "canvas": {
+        "id": "sets",
+        "model": "google/gemma-4-12B-it-qat-q4_0-gguf:Q4_0",
+        "start": 1796575207554,
+        "visibleMs": 33185,
+        "seconds": 33.778,
+        "calls": 2,
+        "scene": {
+          "visible": "visible",
+          "step": "Step 1 of 1",
+          "caption": "This Venn diagram shows two sets, A and B, with an X in their intersection representing elements common to both.",
+          "lines": 0,
+          "circles": 2,
+          "arrows": 0,
+          "labels": [
+            "A",
+            "B",
+            "X"
+          ],
+          "rotatable": false
+        },
+        "contents": "<circle class=\"circle\" cx=\"200\" cy=\"176\" r=\"100\"></circle><circle class=\"circle\" cx=\"320\" cy=\"176\" r=\"100\"></circle><text x=\"130\" y=\"100\">A</text><text x=\"430\" y=\"100\">B</text><text x=\"260\" y=\"176\">X</text>",
+        "steps": [
+          {
+            "caption": "This Venn diagram shows two sets, A and B, with an X in their intersection representing elements common to both.",
+            "shapes": [
+              {
+                "tag": "circle",
+                "bounds": {
+                  "x": 100,
+                  "y": 76,
+                  "width": 200,
+                  "height": 200
+                },
+                "attrs": {
+                  "class": "circle",
+                  "cx": "200",
+                  "cy": "176",
+                  "r": "100"
+                },
+                "text": ""
+              },
+              {
+                "tag": "circle",
+                "bounds": {
+                  "x": 220,
+                  "y": 76,
+                  "width": 200,
+                  "height": 200
+                },
+                "attrs": {
+                  "class": "circle",
+                  "cx": "320",
+                  "cy": "176",
+                  "r": "100"
+                },
+                "text": ""
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 130,
+                  "y": 100,
+                  "width": 11.02872085571289,
+                  "height": 20.832029342651367
+                },
+                "attrs": {
+                  "x": "130",
+                  "y": "100"
+                },
+                "text": "A"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 430,
+                  "y": 100,
+                  "width": 11.02872085571289,
+                  "height": 20.832029342651367
+                },
+                "attrs": {
+                  "x": "430",
+                  "y": "100"
+                },
+                "text": "B"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 260,
+                  "y": 176,
+                  "width": 11.02872085571289,
+                  "height": 20.832029342651367
+                },
+                "attrs": {
+                  "x": "260",
+                  "y": "176"
+                },
+                "text": "X"
+              }
+            ]
+          }
+        ],
+        "rotated": null
+      },
+      "modelOutput": [
+        "{\"steps\":[{\"draw\":[[\"circle\",200,176,100],[\"circle\",400,176,100],[\"text\",130,100,\"A\"],[\"text\",430,100,\"B\"],[\"text\",290,170,\"X\"]],\"say\":\"This Venn diagram shows two sets, A and B, with an X in their intersection representing elements common to both.\"}]}",
+        "{\"steps\": [{\"draw\": [[\"circle\", 200, 176, 100], [\"circle\", 320, 176, 100], [\"text\", 130, 100, \"A\"], [\"text\", 430, 100, \"B\"], [\"text\", 260, 176, \"X\"]], \"say\": \"This Venn diagram shows two sets, A and B, with an X in their intersection representing elements common to both.\"}]}"
+      ]
+    },
+    {
+      "id": "held-left",
+      "prompt": "Draw the ordered row [\"intake\",\"review\",\"design\",\"build\",\"test\",\"ship\"]. Mark build as the focus and highlight only the stages strictly to the left of it.",
+      "expected": {
+        "items": [
+          "intake",
+          "review",
+          "design",
+          "build",
+          "test",
+          "ship"
+        ],
+        "focus": "build",
+        "range": [
+          "intake",
+          "review",
+          "design"
+        ]
+      },
+      "assessment": {
+        "id": "held-left",
+        "seconds": 20.098,
+        "calls": 1,
+        "caption": "This sequence illustrates the project lifecycle, highlighting the stages leading up to the build phase.",
+        "pass": true,
+        "actual": [
+          "intake",
+          "review",
+          "design"
+        ]
+      },
+      "canvas": {
+        "id": "held-left",
+        "model": "google/gemma-4-12B-it-qat-q4_0-gguf:Q4_0",
+        "start": 1796575241736,
+        "visibleMs": 20098,
+        "seconds": 20.72,
+        "calls": 1,
+        "scene": {
+          "visible": "visible",
+          "step": "Step 1 of 1",
+          "caption": "This sequence illustrates the project lifecycle, highlighting the stages leading up to the build phase.",
+          "lines": 3,
+          "circles": 0,
+          "arrows": 1,
+          "labels": [
+            "intake",
+            "review",
+            "design",
+            "build",
+            "test",
+            "ship",
+            "Focus",
+            "Previous"
+          ],
+          "rotatable": false
+        },
+        "contents": "<rect class=\"highlight\" rx=\"6\" x=\"69.5\" y=\"145\" width=\"82\" height=\"44\"></rect><rect class=\"highlight\" rx=\"6\" x=\"151.5\" y=\"145\" width=\"82\" height=\"44\"></rect><rect class=\"highlight\" rx=\"6\" x=\"233.5\" y=\"145\" width=\"82\" height=\"44\"></rect><rect class=\"highlight\" rx=\"6\" x=\"315.5\" y=\"145\" width=\"71\" height=\"44\"></rect><rect class=\"highlight\" rx=\"6\" x=\"386.5\" y=\"145\" width=\"60\" height=\"44\"></rect><rect class=\"highlight\" rx=\"6\" x=\"446.5\" y=\"145\" width=\"60\" height=\"44\"></rect><line class=\"arrow\" marker-end=\"url(#arrowhead)\" x1=\"351\" y1=\"110\" x2=\"351\" y2=\"142\"></line><line class=\"line\" x1=\"69.5\" y1=\"196\" x2=\"69.5\" y2=\"208\"></line><line class=\"line\" x1=\"69.5\" y1=\"208\" x2=\"315.5\" y2=\"208\"></line><line class=\"line\" x1=\"315.5\" y1=\"208\" x2=\"315.5\" y2=\"196\"></line><text x=\"77.5\" y=\"157\">intake</text><text x=\"159.5\" y=\"157\">review</text><text x=\"241.5\" y=\"157\">design</text><text x=\"323.5\" y=\"157\">build</text><text x=\"394.5\" y=\"157\">test</text><text x=\"454.5\" y=\"157\">ship</text><text x=\"323.5\" y=\"85\">Focus</text><text x=\"148.5\" y=\"218\">Previous</text>",
+        "steps": [
+          {
+            "caption": "This sequence illustrates the project lifecycle, highlighting the stages leading up to the build phase.",
+            "shapes": [
+              {
+                "tag": "rect",
+                "bounds": {
+                  "x": 69.5,
+                  "y": 145,
+                  "width": 82,
+                  "height": 44
+                },
+                "attrs": {
+                  "class": "highlight",
+                  "rx": "6",
+                  "x": "69.5",
+                  "y": "145",
+                  "width": "82",
+                  "height": "44"
+                },
+                "text": ""
+              },
+              {
+                "tag": "rect",
+                "bounds": {
+                  "x": 151.5,
+                  "y": 145,
+                  "width": 82,
+                  "height": 44
+                },
+                "attrs": {
+                  "class": "highlight",
+                  "rx": "6",
+                  "x": "151.5",
+                  "y": "145",
+                  "width": "82",
+                  "height": "44"
+                },
+                "text": ""
+              },
+              {
+                "tag": "rect",
+                "bounds": {
+                  "x": 233.5,
+                  "y": 145,
+                  "width": 82,
+                  "height": 44
+                },
+                "attrs": {
+                  "class": "highlight",
+                  "rx": "6",
+                  "x": "233.5",
+                  "y": "145",
+                  "width": "82",
+                  "height": "44"
+                },
+                "text": ""
+              },
+              {
+                "tag": "rect",
+                "bounds": {
+                  "x": 315.5,
+                  "y": 145,
+                  "width": 71,
+                  "height": 44
+                },
+                "attrs": {
+                  "class": "highlight",
+                  "rx": "6",
+                  "x": "315.5",
+                  "y": "145",
+                  "width": "71",
+                  "height": "44"
+                },
+                "text": ""
+              },
+              {
+                "tag": "rect",
+                "bounds": {
+                  "x": 386.5,
+                  "y": 145,
+                  "width": 60,
+                  "height": 44
+                },
+                "attrs": {
+                  "class": "highlight",
+                  "rx": "6",
+                  "x": "386.5",
+                  "y": "145",
+                  "width": "60",
+                  "height": "44"
+                },
+                "text": ""
+              },
+              {
+                "tag": "rect",
+                "bounds": {
+                  "x": 446.5,
+                  "y": 145,
+                  "width": 60,
+                  "height": 44
+                },
+                "attrs": {
+                  "class": "highlight",
+                  "rx": "6",
+                  "x": "446.5",
+                  "y": "145",
+                  "width": "60",
+                  "height": "44"
+                },
+                "text": ""
+              },
+              {
+                "tag": "line",
+                "bounds": {
+                  "x": 351,
+                  "y": 110,
+                  "width": 0,
+                  "height": 32
+                },
+                "attrs": {
+                  "class": "arrow",
+                  "marker-end": "url(#arrowhead)",
+                  "x1": "351",
+                  "y1": "110",
+                  "x2": "351",
+                  "y2": "142"
+                },
+                "text": ""
+              },
+              {
+                "tag": "line",
+                "bounds": {
+                  "x": 69.5,
+                  "y": 196,
+                  "width": 0,
+                  "height": 12
+                },
+                "attrs": {
+                  "class": "line",
+                  "x1": "69.5",
+                  "y1": "196",
+                  "x2": "69.5",
+                  "y2": "208"
+                },
+                "text": ""
+              },
+              {
+                "tag": "line",
+                "bounds": {
+                  "x": 69.5,
+                  "y": 208,
+                  "width": 246,
+                  "height": 0
+                },
+                "attrs": {
+                  "class": "line",
+                  "x1": "69.5",
+                  "y1": "208",
+                  "x2": "315.5",
+                  "y2": "208"
+                },
+                "text": ""
+              },
+              {
+                "tag": "line",
+                "bounds": {
+                  "x": 315.5,
+                  "y": 196,
+                  "width": 0,
+                  "height": 12
+                },
+                "attrs": {
+                  "class": "line",
+                  "x1": "315.5",
+                  "y1": "208",
+                  "x2": "315.5",
+                  "y2": "196"
+                },
+                "text": ""
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 77.5,
+                  "y": 157,
+                  "width": 63.24281692504883,
+                  "height": 20.832029342651367
+                },
+                "attrs": {
+                  "x": "77.5",
+                  "y": "157"
+                },
+                "text": "intake"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 159.5,
+                  "y": 157,
+                  "width": 63.73107147216797,
+                  "height": 20.832029342651367
+                },
+                "attrs": {
+                  "x": "159.5",
+                  "y": "157"
+                },
+                "text": "review"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 241.5,
+                  "y": 157,
+                  "width": 63.242820739746094,
+                  "height": 20.832029342651367
+                },
+                "attrs": {
+                  "x": "241.5",
+                  "y": "157"
+                },
+                "text": "design"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 323.5000305175781,
+                  "y": 157,
+                  "width": 52.7119255065918,
+                  "height": 20.832029342651367
+                },
+                "attrs": {
+                  "x": "323.5",
+                  "y": "157"
+                },
+                "text": "build"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 394.5,
+                  "y": 157,
+                  "width": 42.65013122558594,
+                  "height": 20.832029342651367
+                },
+                "attrs": {
+                  "x": "394.5",
+                  "y": "157"
+                },
+                "text": "test"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 454.5,
+                  "y": 157,
+                  "width": 42.65013122558594,
+                  "height": 20.832029342651367
+                },
+                "attrs": {
+                  "x": "454.5",
+                  "y": "157"
+                },
+                "text": "ship"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 323.5000305175781,
+                  "y": 85.00000762939453,
+                  "width": 52.7119255065918,
+                  "height": 20.832029342651367
+                },
+                "attrs": {
+                  "x": "323.5",
+                  "y": "85"
+                },
+                "text": "Focus"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 148.5,
+                  "y": 218,
+                  "width": 84.32376098632812,
+                  "height": 20.832029342651367
+                },
+                "attrs": {
+                  "x": "148.5",
+                  "y": "218"
+                },
+                "text": "Previous"
+              }
+            ]
+          }
+        ],
+        "rotated": null
+      },
+      "modelOutput": [
+        "{\"steps\":[{\"draw\":[[\"sequence\",[\"intake\",\"review\",\"design\",\"build\",\"test\",\"ship\"],3,\"Focus\",0,2,\"Previous\"]],\"say\":\"This sequence illustrates the project lifecycle, highlighting the stages leading up to the build phase.\"}]}"
+      ]
+    },
+    {
+      "id": "held-end",
+      "prompt": "Draw the ordered list [\"bronze\",\"silver\",\"gold\",\"platinum\",\"diamond\"]. Focus on silver, and highlight from gold through diamond, including both endpoints.",
+      "expected": {
+        "items": [
+          "bronze",
+          "silver",
+          "gold",
+          "platinum",
+          "diamond"
+        ],
+        "focus": "silver",
+        "range": [
+          "gold",
+          "platinum",
+          "diamond"
+        ]
+      },
+      "assessment": {
+        "id": "held-end",
+        "seconds": 6.917,
+        "calls": 1,
+        "caption": "An ordered list showing the ranking of metals and gems, with silver as the primary focus and the higher tiers highlighted.",
+        "pass": true,
+        "actual": [
+          "gold",
+          "platinum",
+          "diamond"
+        ]
+      },
+      "canvas": {
+        "id": "held-end",
+        "model": "google/gemma-4-12B-it-qat-q4_0-gguf:Q4_0",
+        "start": 1796575262872,
+        "visibleMs": 6917,
+        "seconds": 7.531,
+        "calls": 1,
+        "scene": {
+          "visible": "visible",
+          "step": "Step 1 of 1",
+          "caption": "An ordered list showing the ranking of metals and gems, with silver as the primary focus and the higher tiers highlighted.",
+          "lines": 3,
+          "circles": 0,
+          "arrows": 1,
+          "labels": [
+            "bronze",
+            "silver",
+            "gold",
+            "platinum",
+            "diamond",
+            "Focus",
+            "Highlighted"
+          ],
+          "rotatable": false
+        },
+        "contents": "<rect class=\"highlight\" rx=\"6\" x=\"77.5\" y=\"145\" width=\"82\" height=\"44\"></rect><rect class=\"highlight\" rx=\"6\" x=\"159.5\" y=\"145\" width=\"82\" height=\"44\"></rect><rect class=\"highlight\" rx=\"6\" x=\"241.5\" y=\"145\" width=\"60\" height=\"44\"></rect><rect class=\"highlight\" rx=\"6\" x=\"301.5\" y=\"145\" width=\"104\" height=\"44\"></rect><rect class=\"highlight\" rx=\"6\" x=\"405.5\" y=\"145\" width=\"93\" height=\"44\"></rect><line class=\"arrow\" marker-end=\"url(#arrowhead)\" x1=\"200.5\" y1=\"110\" x2=\"200.5\" y2=\"142\"></line><line class=\"line\" x1=\"241.5\" y1=\"196\" x2=\"241.5\" y2=\"208\"></line><line class=\"line\" x1=\"241.5\" y1=\"208\" x2=\"498.5\" y2=\"208\"></line><line class=\"line\" x1=\"498.5\" y1=\"208\" x2=\"498.5\" y2=\"196\"></line><text x=\"85.5\" y=\"157\">bronze</text><text x=\"167.5\" y=\"157\">silver</text><text x=\"249.5\" y=\"157\">gold</text><text x=\"309.5\" y=\"157\">platinum</text><text x=\"413.5\" y=\"157\">diamond</text><text x=\"173\" y=\"85\">Focus</text><text x=\"309.5\" y=\"218\">Highlighted</text>",
+        "steps": [
+          {
+            "caption": "An ordered list showing the ranking of metals and gems, with silver as the primary focus and the higher tiers highlighted.",
+            "shapes": [
+              {
+                "tag": "rect",
+                "bounds": {
+                  "x": 77.5,
+                  "y": 145,
+                  "width": 82,
+                  "height": 44
+                },
+                "attrs": {
+                  "class": "highlight",
+                  "rx": "6",
+                  "x": "77.5",
+                  "y": "145",
+                  "width": "82",
+                  "height": "44"
+                },
+                "text": ""
+              },
+              {
+                "tag": "rect",
+                "bounds": {
+                  "x": 159.5,
+                  "y": 145,
+                  "width": 82,
+                  "height": 44
+                },
+                "attrs": {
+                  "class": "highlight",
+                  "rx": "6",
+                  "x": "159.5",
+                  "y": "145",
+                  "width": "82",
+                  "height": "44"
+                },
+                "text": ""
+              },
+              {
+                "tag": "rect",
+                "bounds": {
+                  "x": 241.5,
+                  "y": 145,
+                  "width": 60,
+                  "height": 44
+                },
+                "attrs": {
+                  "class": "highlight",
+                  "rx": "6",
+                  "x": "241.5",
+                  "y": "145",
+                  "width": "60",
+                  "height": "44"
+                },
+                "text": ""
+              },
+              {
+                "tag": "rect",
+                "bounds": {
+                  "x": 301.5,
+                  "y": 145,
+                  "width": 104,
+                  "height": 44
+                },
+                "attrs": {
+                  "class": "highlight",
+                  "rx": "6",
+                  "x": "301.5",
+                  "y": "145",
+                  "width": "104",
+                  "height": "44"
+                },
+                "text": ""
+              },
+              {
+                "tag": "rect",
+                "bounds": {
+                  "x": 405.5,
+                  "y": 145,
+                  "width": 93,
+                  "height": 44
+                },
+                "attrs": {
+                  "class": "highlight",
+                  "rx": "6",
+                  "x": "405.5",
+                  "y": "145",
+                  "width": "93",
+                  "height": "44"
+                },
+                "text": ""
+              },
+              {
+                "tag": "line",
+                "bounds": {
+                  "x": 200.5,
+                  "y": 110,
+                  "width": 0,
+                  "height": 32
+                },
+                "attrs": {
+                  "class": "arrow",
+                  "marker-end": "url(#arrowhead)",
+                  "x1": "200.5",
+                  "y1": "110",
+                  "x2": "200.5",
+                  "y2": "142"
+                },
+                "text": ""
+              },
+              {
+                "tag": "line",
+                "bounds": {
+                  "x": 241.5,
+                  "y": 196,
+                  "width": 0,
+                  "height": 12
+                },
+                "attrs": {
+                  "class": "line",
+                  "x1": "241.5",
+                  "y1": "196",
+                  "x2": "241.5",
+                  "y2": "208"
+                },
+                "text": ""
+              },
+              {
+                "tag": "line",
+                "bounds": {
+                  "x": 241.5,
+                  "y": 208,
+                  "width": 257,
+                  "height": 0
+                },
+                "attrs": {
+                  "class": "line",
+                  "x1": "241.5",
+                  "y1": "208",
+                  "x2": "498.5",
+                  "y2": "208"
+                },
+                "text": ""
+              },
+              {
+                "tag": "line",
+                "bounds": {
+                  "x": 498.5,
+                  "y": 196,
+                  "width": 0,
+                  "height": 12
+                },
+                "attrs": {
+                  "class": "line",
+                  "x1": "498.5",
+                  "y1": "208",
+                  "x2": "498.5",
+                  "y2": "196"
+                },
+                "text": ""
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 85.5,
+                  "y": 157,
+                  "width": 63.242820739746094,
+                  "height": 20.832029342651367
+                },
+                "attrs": {
+                  "x": "85.5",
+                  "y": "157"
+                },
+                "text": "bronze"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 167.50001525878906,
+                  "y": 157,
+                  "width": 63.73107147216797,
+                  "height": 20.832029342651367
+                },
+                "attrs": {
+                  "x": "167.5",
+                  "y": "157"
+                },
+                "text": "silver"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 249.5,
+                  "y": 157,
+                  "width": 42.16188049316406,
+                  "height": 20.832029342651367
+                },
+                "attrs": {
+                  "x": "249.5",
+                  "y": "157"
+                },
+                "text": "gold"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 309.5,
+                  "y": 157,
+                  "width": 84.81199645996094,
+                  "height": 20.832029342651367
+                },
+                "attrs": {
+                  "x": "309.5",
+                  "y": "157"
+                },
+                "text": "platinum"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 413.5,
+                  "y": 157,
+                  "width": 73.79286193847656,
+                  "height": 20.832029342651367
+                },
+                "attrs": {
+                  "x": "413.5",
+                  "y": "157"
+                },
+                "text": "diamond"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 173.00001525878906,
+                  "y": 85.00000762939453,
+                  "width": 52.7119255065918,
+                  "height": 20.832029342651367
+                },
+                "attrs": {
+                  "x": "173",
+                  "y": "85"
+                },
+                "text": "Focus"
+              },
+              {
+                "tag": "text",
+                "bounds": {
+                  "x": 309.5,
+                  "y": 218,
+                  "width": 115.95472717285156,
+                  "height": 20.832029342651367
+                },
+                "attrs": {
+                  "x": "309.5",
+                  "y": "218"
+                },
+                "text": "Highlighted"
+              }
+            ]
+          }
+        ],
+        "rotated": null
+      },
+      "modelOutput": [
+        "{\"steps\": [{\"draw\": [[\"sequence\", [\"bronze\", \"silver\", \"gold\", \"platinum\", \"diamond\"], 1, \"Focus\", 2, 4, \"Highlighted\"]], \"say\": \"An ordered list showing the ranking of metals and gems, with silver as the primary focus and the higher tiers highlighted.\"}]}"
+      ]
+    }
+  ],
+  "controls": {
+    "plainCleared": true,
+    "cancelCleared": true,
+    "cancelCalls": 1
+  },
+  "status": "Stopped after one focused fix/retest. M2.1 remains open."
+}

@@ -1,0 +1,91 @@
+{
+  "cases": [
+    {
+      "id": "sets",
+      "resultsFile": "results.json",
+      "relationship": "partial_overlap",
+      "markerShape": "text_x",
+      "markerWidth": 24,
+      "markerHeight": 24,
+      "testOutcome": "fail"
+    },
+    {
+      "id": "unequal_radii",
+      "resultsFile": "geometry_fixture_results.json",
+      "relationship": "partial_overlap",
+      "requireUnequalRadii": true,
+      "markerShape": "text_x",
+      "markerWidth": 12,
+      "markerHeight": 12,
+      "testOutcome": "pass"
+    },
+    {
+      "id": "marker_one_circle",
+      "resultsFile": "geometry_fixture_results.json",
+      "relationship": "partial_overlap",
+      "markerShape": "text_x",
+      "markerWidth": 24,
+      "markerHeight": 24,
+      "testOutcome": "fail"
+    },
+    {
+      "id": "containment",
+      "resultsFile": "geometry_fixture_results.json",
+      "relationship": "partial_overlap",
+      "markerShape": "text_x",
+      "markerWidth": 24,
+      "markerHeight": 24,
+      "testOutcome": "fail"
+    },
+    {
+      "id": "touching",
+      "resultsFile": "geometry_fixture_results.json",
+      "relationship": "external_tangent",
+      "contactPointMarkerMaxRadius": 6,
+      "contactPointTolerance": 1,
+      "testOutcome": "pass"
+    },
+    {
+      "id": "split_steps",
+      "resultsFile": "geometry_fixture_results.json",
+      "relationship": "partial_overlap",
+      "markerShape": "text_x",
+      "markerWidth": 24,
+      "markerHeight": 24,
+      "testOutcome": "fail"
+    },
+    {
+      "id": "text_corner_only",
+      "resultsFile": "geometry_fixture_results.json",
+      "relationship": "partial_overlap",
+      "markerShape": "text_x",
+      "markerWidth": 20,
+      "markerHeight": 20,
+      "testOutcome": "fail"
+    },
+    {
+      "id": "integration_equal_radii",
+      "resultsFile": "integration-2026-12-05.json",
+      "collection": "trials",
+      "resultId": "unequal_radii",
+      "resultIndex": 1,
+      "attemptIndex": 1,
+      "relationship": "partial_overlap",
+      "requireUnequalRadii": true,
+      "markerShape": "crossing_strokes",
+      "testOutcome": "fail"
+    },
+    {
+      "id": "integration_unequal_radii",
+      "resultsFile": "integration-2026-12-05.json",
+      "collection": "trials",
+      "resultId": "unequal_radii",
+      "resultIndex": 2,
+      "attemptIndex": 2,
+      "relationship": "partial_overlap",
+      "requireUnequalRadii": true,
+      "markerShape": "crossing_strokes",
+      "testOutcome": "pass"
+    }
+  ]
+}

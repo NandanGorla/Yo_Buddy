@@ -1,0 +1,80 @@
+{
+  "cases": [
+    {
+      "id": "unequal_radii",
+      "steps": [
+        {
+          "draw": [
+            ["circle", 100, 100, 70],
+            ["circle", 200, 100, 50],
+            ["text", 152, 98, "X"]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "marker_one_circle",
+      "steps": [
+        {
+          "draw": [
+            ["circle", 300, 100, 70],
+            ["circle", 400, 100, 50],
+            ["text", 330, 100, "X"]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "containment",
+      "steps": [
+        {
+          "draw": [
+            ["circle", 500, 100, 80],
+            ["circle", 530, 100, 30],
+            ["text", 515, 100, "X"]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "touching",
+      "steps": [
+        {
+          "draw": [
+            ["circle", 700, 100, 40],
+            ["circle", 780, 100, 40],
+            ["circle", 740, 100, 5]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "split_steps",
+      "steps": [
+        {
+          "draw": [
+            ["circle", 900, 100, 60]
+          ]
+        },
+        {
+          "draw": [
+            ["circle", 980, 100, 60],
+            ["text", 930, 100, "X"]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "text_corner_only",
+      "steps": [
+        {
+          "draw": [
+            ["circle", 1100, 100, 50],
+            ["circle", 1180, 100, 50],
+            ["text", 1145, 100, "X"]
+          ]
+        }
+      ]
+    }
+  ]
+}

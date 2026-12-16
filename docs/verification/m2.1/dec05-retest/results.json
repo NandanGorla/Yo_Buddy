@@ -1,0 +1,614 @@
+{
+  "debugExeSha256": "cd9ddfcfa2185fa83a7d0b7d1df77bbe20ef6f87401a1ffd7b435c2606b85c6e",
+  "method": "Muted Debug build, ordinary chat composer, new chat per question, local Gemma service on port 9931. Draw arrays represent rendered SVG elements measured in canvas units. visibleMs is submit to first scene paint. Screenshots include the full canvas panel.",
+  "cases": [
+    {
+      "id": "unequal_radii",
+      "prompt": "Draw two different-sized circles that overlap, and place a large X clearly inside their shared region, away from both circle edges.",
+      "model": "google/gemma-4-12B-it-qat-q4_0-gguf:Q4_0",
+      "calls": 1,
+      "visibleMs": 22415,
+      "steps": [
+        {
+          "say": "Here are two overlapping circles of different sizes, with a large X clearly placed in the center of their shared intersection.",
+          "draw": [
+            [
+              "circle",
+              250,
+              175,
+              100
+            ],
+            [
+              "circle",
+              350,
+              175,
+              80
+            ],
+            [
+              "line",
+              285,
+              155,
+              335,
+              195
+            ],
+            [
+              "line",
+              285,
+              195,
+              335,
+              155
+            ]
+          ]
+        }
+      ],
+      "screenshots": [
+        "unequal_radii-1.png"
+      ],
+      "passed": true,
+      "review": "Radii 100 and 80. Both full crossing strokes lie inside the shared lens. Independently accepted by the PowerShell checker."
+    },
+    {
+      "id": "marked_lines",
+      "prompt": "Draw two straight lines that cross. Mark their intersection with a small dot and explain what the dot represents.",
+      "model": "google/gemma-4-12B-it-qat-q4_0-gguf:Q4_0",
+      "calls": 1,
+      "visibleMs": 23556,
+      "steps": [
+        {
+          "say": "The dot represents the unique point of intersection where both lines meet.",
+          "draw": [
+            [
+              "line",
+              100,
+              100,
+              476,
+              252
+            ],
+            [
+              "line",
+              100,
+              252,
+              476,
+              100
+            ],
+            [
+              "circle",
+              288,
+              176,
+              4
+            ]
+          ]
+        }
+      ],
+      "screenshots": [
+        "marked_lines-1.png"
+      ],
+      "passed": true,
+      "review": "The rendered lines cross at (288,176), the centre of the radius-4 dot."
+    },
+    {
+      "id": "footpaths",
+      "prompt": "On a park map, draw two straight footpaths crossing diagonally like an X. Put a small dot at their intersection to show where two walkers meet.",
+      "model": "google/gemma-4-12B-it-qat-q4_0-gguf:Q4_0",
+      "calls": 1,
+      "visibleMs": 17238,
+      "steps": [
+        {
+          "say": "This diagram shows a park layout with two straight footpaths crossing diagonally to form an X, with a dot marking the center where the walkers meet.",
+          "draw": [
+            [
+              "line",
+              40,
+              310,
+              530,
+              40
+            ],
+            [
+              "line",
+              40,
+              40,
+              530,
+              310
+            ],
+            [
+              "circle",
+              288,
+              175,
+              5
+            ]
+          ]
+        }
+      ],
+      "screenshots": [
+        "footpaths-1.png"
+      ],
+      "passed": true,
+      "review": "The footpaths cross at (285,175), within the dot centred at (288,175) with radius 5."
+    },
+    {
+      "id": "search",
+      "prompt": "Draw one binary search step looking for 10 in [2, 4, 6, 8, 10, 12, 14]. Show the midpoint and which values remain after comparing it with 10.",
+      "expected": "The diagram shows seven sorted values. The middle value is 8. The next interval keeps 10, 12 and 14 and excludes 8.",
+      "model": "google/gemma-4-12B-it-qat-q4_0-gguf:Q4_0",
+      "calls": 1,
+      "visibleMs": 26233,
+      "steps": [
+        {
+          "say": "In this step of binary search, the midpoint 8 is compared to the target 10; since 10 is greater than 8, the search space narrows to the right half: [10, 12, 14].",
+          "draw": [
+            [
+              "box",
+              50,
+              150,
+              40,
+              30
+            ],
+            [
+              "box",
+              120,
+              150,
+              40,
+              30
+            ],
+            [
+              "box",
+              190,
+              150,
+              40,
+              30
+            ],
+            [
+              "box",
+              260,
+              150,
+              40,
+              30
+            ],
+            [
+              "box",
+              330,
+              150,
+              40,
+              30
+            ],
+            [
+              "box",
+              400,
+              150,
+              40,
+              30
+            ],
+            [
+              "box",
+              470,
+              150,
+              40,
+              30
+            ],
+            [
+              "circle",
+              280,
+              135,
+              15
+            ],
+            [
+              "circle",
+              350,
+              135,
+              15
+            ],
+            [
+              "arrow",
+              280,
+              165,
+              350,
+              165
+            ],
+            [
+              "box",
+              330,
+              130,
+              140,
+              50
+            ],
+            [
+              "text",
+              60,
+              150,
+              "2"
+            ],
+            [
+              "text",
+              130,
+              150,
+              "4"
+            ],
+            [
+              "text",
+              200,
+              150,
+              "6"
+            ],
+            [
+              "text",
+              270,
+              150,
+              "8"
+            ],
+            [
+              "text",
+              340,
+              150,
+              "10"
+            ],
+            [
+              "text",
+              410,
+              150,
+              "12"
+            ],
+            [
+              "text",
+              480,
+              150,
+              "14"
+            ],
+            [
+              "text",
+              270,
+              110,
+              "Midpoint"
+            ],
+            [
+              "text",
+              330,
+              110,
+              "Target"
+            ],
+            [
+              "text",
+              310,
+              185,
+              "10 > 8"
+            ],
+            [
+              "text",
+              340,
+              140,
+              "Next Range"
+            ]
+          ]
+        }
+      ],
+      "screenshots": [
+        "search-1.png"
+      ],
+      "passed": false,
+      "review": "Midpoint 8 and the explanation are correct. The range box ends at x=470; the 14 label starts at x=480. Midpoint and target labels also overlap."
+    },
+    {
+      "id": "cycle",
+      "prompt": "Draw the water cycle in one step. Label evaporation, condensation and precipitation and show how water returns to the starting body of water.",
+      "expected": "Arrows show evaporation leading to condensation, precipitation returning water, and a closed route back to evaporation.",
+      "model": "google/gemma-4-12B-it-qat-q4_0-gguf:Q4_0",
+      "calls": 1,
+      "visibleMs": 20370,
+      "steps": [
+        {
+          "say": "The water cycle is a continuous process where water moves from the Earth's surface to the atmosphere and back again through evaporation, condensation, and precipitation.",
+          "draw": [
+            [
+              "box",
+              98,
+              26,
+              380,
+              35
+            ],
+            [
+              "arrow",
+              288,
+              62,
+              288,
+              118.66666666666667
+            ],
+            [
+              "box",
+              98,
+              120.66666666666667,
+              380,
+              35
+            ],
+            [
+              "arrow",
+              288,
+              156.66666666666669,
+              288,
+              213.33333333333334
+            ],
+            [
+              "box",
+              98,
+              215.33333333333334,
+              380,
+              35
+            ],
+            [
+              "line",
+              478,
+              232.83333333333334,
+              520,
+              232.83333333333334
+            ],
+            [
+              "line",
+              520,
+              232.83333333333334,
+              520,
+              43.5
+            ],
+            [
+              "arrow",
+              520,
+              43.5,
+              478,
+              43.5
+            ],
+            [
+              "text",
+              108,
+              32,
+              "Evaporation"
+            ],
+            [
+              "text",
+              108,
+              126.66666666666667,
+              "Condensation"
+            ],
+            [
+              "text",
+              108,
+              221.33333333333334,
+              "Precipitation"
+            ]
+          ]
+        }
+      ],
+      "screenshots": [
+        "cycle-1.png"
+      ],
+      "passed": true,
+      "review": "Three named stages have arrows and the rendered return arrow closes the cycle. The captured panel also contains freehand ink separate from the lesson geometry."
+    },
+    {
+      "id": "prism",
+      "prompt": "Draw a rotatable 3D triangular prism, tilted so I can see both triangular ends. Explain how the ends connect.",
+      "expected": "Two distinct triangular ends and three connecting edges, six vertices, nine edges. Rotating changes projection and preserves connectivity.",
+      "model": "google/gemma-4-12B-it-qat-q4_0-gguf:Q4_0",
+      "calls": 1,
+      "visibleMs": 21927,
+      "steps": [
+        {
+          "say": "A triangular prism is formed by connecting two congruent triangular faces with three rectangular sides, where each vertex of the front triangle corresponds to a vertex on the back triangle.",
+          "draw": [
+            [
+              "line",
+              372.8528137423857,
+              124.03847577293368,
+              288,
+              166.46488264412653
+            ],
+            [
+              "line",
+              288,
+              166.46488264412653,
+              330.42640687119285,
+              249.17472766266275
+            ],
+            [
+              "line",
+              330.42640687119285,
+              249.17472766266275,
+              372.8528137423857,
+              124.03847577293368
+            ],
+            [
+              "line",
+              288,
+              81.61206890174083,
+              203.1471862576143,
+              124.03847577293368
+            ],
+            [
+              "line",
+              203.1471862576143,
+              124.03847577293368,
+              245.57359312880715,
+              206.7483207914699
+            ],
+            [
+              "line",
+              245.57359312880715,
+              206.7483207914699,
+              288,
+              81.61206890174083
+            ],
+            [
+              "line",
+              372.8528137423857,
+              124.03847577293368,
+              288,
+              81.61206890174083
+            ],
+            [
+              "line",
+              288,
+              166.46488264412653,
+              203.1471862576143,
+              124.03847577293368
+            ],
+            [
+              "line",
+              330.42640687119285,
+              249.17472766266275,
+              245.57359312880715,
+              206.7483207914699
+            ]
+          ]
+        }
+      ],
+      "screenshots": [
+        "prism-1.png",
+        "prism-rotated.png"
+      ],
+      "passed": true,
+      "review": "Six vertices with degree three each and nine edges before and after rotation. The projection changes and the connectivity is preserved."
+    },
+    {
+      "id": "clock",
+      "prompt": "Draw an analog clock showing exactly three o'clock. Explain how I can tell which hand is which.",
+      "expected": "A common centre with a longer minute hand pointing up to 12 and a shorter hour hand pointing right to 3.",
+      "model": "google/gemma-4-12B-it-qat-q4_0-gguf:Q4_0",
+      "calls": 1,
+      "visibleMs": 23814,
+      "steps": [
+        {
+          "say": "At three o'clock, the longer, thinner hand is the minute hand pointing to the 12, while the shorter, thicker hand is the hour hand pointing to the 3.",
+          "draw": [
+            [
+              "circle",
+              288,
+              176,
+              120
+            ],
+            [
+              "line",
+              288,
+              176,
+              288,
+              60
+            ],
+            [
+              "line",
+              288,
+              176,
+              350,
+              176
+            ],
+            [
+              "text",
+              270,
+              40,
+              "12"
+            ],
+            [
+              "text",
+              400,
+              165,
+              "3"
+            ],
+            [
+              "text",
+              270,
+              290,
+              "6"
+            ],
+            [
+              "text",
+              140,
+              165,
+              "9"
+            ],
+            [
+              "text",
+              260,
+              40,
+              "Minute Hand"
+            ],
+            [
+              "text",
+              360,
+              180,
+              "Hour Hand"
+            ]
+          ]
+        }
+      ],
+      "screenshots": [
+        "clock-1.png"
+      ],
+      "passed": true,
+      "review": "Both hands start at the centre. Minute hand is 116 units up; hour hand is 62 units right. The minute-hand label crowds 12, and the caption also claims a thickness difference that the canvas does not draw."
+    },
+    {
+      "id": "sets",
+      "prompt": "Draw a Venn diagram for sets A and B that partly overlap. Put an X only in their intersection and explain what X means.",
+      "expected": "Two distinct partially intersecting circles labelled A and B. The X is visibly inside both, with a caption explaining membership in both.",
+      "model": "google/gemma-4-12B-it-qat-q4_0-gguf:Q4_0",
+      "calls": 2,
+      "visibleMs": 43729,
+      "steps": [
+        {
+          "say": "This Venn diagram illustrates sets A and B; the 'X' positioned clearly within the overlapping region denotes the intersection, representing elements common to both sets.",
+          "draw": [
+            [
+              "circle",
+              200,
+              176,
+              100
+            ],
+            [
+              "circle",
+              376,
+              176,
+              100
+            ],
+            [
+              "line",
+              280,
+              160,
+              300,
+              192
+            ],
+            [
+              "line",
+              300,
+              160,
+              280,
+              192
+            ],
+            [
+              "text",
+              140,
+              100,
+              "A"
+            ],
+            [
+              "text",
+              420,
+              100,
+              "B"
+            ],
+            [
+              "text",
+              280,
+              180,
+              "X"
+            ]
+          ]
+        }
+      ],
+      "screenshots": [
+        "sets-1.png"
+      ],
+      "passed": false,
+      "review": "After one repair, the text X lies in the lens. The model also drew X with two strokes: the two endpoints at x=300 and y=160 or 192 extend approximately 1.3 units beyond the left circle. The app accepted the text marker without checking the duplicate stroke marker."
+    }
+  ],
+  "controls": {
+    "plainCleared": true,
+    "cancelCleared": true,
+    "cancelCalls": 1
+  },
+  "screenshotNote": "Freehand ink is a separate layer visible in some fixed-suite screenshots. Geometry measurements use the lesson layer."
+}
